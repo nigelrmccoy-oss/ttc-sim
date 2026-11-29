@@ -14,7 +14,6 @@
 export const LOCAL_OVERPASS = 'http://127.0.0.1:12346/api/interpreter';
 export const PUBLIC_MIRRORS = [
   'https://overpass-api.de/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
 ];
