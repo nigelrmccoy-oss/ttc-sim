@@ -22,19 +22,7 @@ const rel = rd('scripts/raw/line1-relation-102388.json').elements.find((e) => e.
 const DS = 5;
 
 // ---------- Structure parameters (documented where cited, otherwise ESTIMATE) ----------
-const STRUCTURE = {
-  maxGradePct: { value: 4.0, basis: 'documented: steepest Line 1 grade is 4% north of Summerhill (nycsubway.org, TTC Yonge-University-Spadina Subway)' },
-  tysseBoredRailDepth: { value: 24, basis: 'TYSSE twin bores: invert 20-30 m below surface (Tunnel Business Magazine, Dec 2013); rail ~1 m above a 25 m invert = ESTIMATE within that range' },
-  tysseStationRailDepth: { value: 17, basis: 'ESTIMATE (TYSSE station boxes are cut-and-cover; depth not found yet)' },
-  boreInternalDiameter: { value: 5.4, basis: 'documented: TYSSE bored tunnels 5.4 m internal diameter, 6.1 m bore (TBM magazine 2013; TAC 2012 paper)' },
-  yonge1954BoxRailDepth: { value: 9.5, basis: '1954 Yonge cut-and-cover excavated to final grade 30-40 ft (9.1-12.2 m) below street (Proc. ICE 1954 / NRC strain-measurement paper); 9.5 m = ESTIMATE within range' },
-  universityBoredRailDepth: { value: 15, basis: "ESTIMATE: Queen's Park and St. Patrick are in bored tunnels (Wikipedia, Line 1 Yonge-University); depth not found yet" },
-  otherBoxRailDepth: { value: 10, basis: 'ESTIMATE: other cut-and-cover box sections (1963 University, 1973-74 North Yonge, 1978 Spadina, 1996 Sheppard West)' },
-  boxHeightAboveRail: { value: 5.0, basis: 'ESTIMATE: rail top to box roof (inside)' },
-  portalCover: { value: 1.0, basis: 'ESTIMATE: soil/structure over the roof at a portal face' },
-  rosedaleCutDepth: { value: 6.0, basis: 'Rosedale is an open-cut station (Wikipedia infobox); depth ESTIMATE' },
-  verticalCurveRadius: { value: 1250, basis: 'ESTIMATE: minimum vertical curve radius (m) used to round grade changes' },
-};
+const STRUCTURE = JSON.parse(fs.readFileSync(path.join(root, 'data/structure_depths.json'), 'utf8')).entries;
 const G = STRUCTURE.maxGradePct.value / 100;
 
 // ---------- Track samples ----------
