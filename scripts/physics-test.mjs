@@ -124,6 +124,10 @@ function brakeFrom(kmhStart, setup) {
   assert('rail is below ground at portals', prof.portals.every((p) => p.railM < prof.ground[Math.round(p.s / ds)] - 5), `first portal rail ${pt.railM} m, ground ${prof.ground[Math.round(pt.s / ds)]} m`);
   assert('Track.railAt interpolates the profile', Math.abs(tr.railAt(1002.5) - (prof.rail[200] + prof.rail[201]) / 2) < 1e-6);
   assert('Track.gradeAt matches rail slope', Math.abs(tr.gradeAt(5000) - (tr.railAt(5010) - tr.railAt(4990)) / 20) < 1e-9);
+  const struct = JSON.parse(await readFile(path.join(root, 'data/structure_depths.json'), 'utf8'));
+  assert('structure file: every entry has status and basis', Object.values(struct.entries).every((e) => e.status && e.basis));
+  assert('structure file: documented entries cite a URL', Object.values(struct.entries).every((e) => e.status === 'documented' ? e.source?.url : true));
+  assert('profile.structure matches data/structure_depths.json', Object.keys(struct.entries).every((k) => prof.structure[k].value === struct.entries[k].value));
   const idx = JSON.parse(await readFile(path.join(root, 'public/data/terrain/index.json'), 'utf8'));
   const bin = await readFile(path.join(root, 'public/data/terrain/terrain.bin'));
   assert('terrain bin matches index', bin.length === idx.tiles.length * idx.grid * idx.grid * 2, `${idx.tiles.length} tiles`);
