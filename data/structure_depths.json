@@ -6,6 +6,7 @@
       "unit": "%",
       "status": "documented",
       "basis": "steepest Line 1 grade is 4% north of Summerhill (nycsubway.org, TTC Yonge-University-Spadina Subway)",
+      "note": "TTC design criteria for new lines: max 3.5% main line, 0.3% in stations (VNSL 2007)",
       "source": {
         "title": "nycsubway.org and TTC Yonge-University-Spadina Subway",
         "url": "https://www.nycsubway.org/lines/ttc1.html"
@@ -16,26 +17,34 @@
       "unit": "m",
       "status": "estimate-in-documented-range",
       "basis": "TYSSE twin bores: invert 20-30 m below surface (Tunnel Business Magazine, Dec 2013); rail ~1 m above a 25 m invert = ESTIMATE within that range",
+      "note": "Sources conflict: EA 2005 cover 9-12 m vs TBM magazine invert 20-30 m (docs/depth-findings.md)",
       "source": {
         "title": "Tunnel Business Magazine, Dec 2013 and TAC 2012 paper",
         "url": "https://www.tunnelbusiness.com/articles/2013/12/01/tysse-twin-bores-complete"
       }
     },
     "tysseStationRailDepth": {
-      "value": 17,
+      "value": 20,
       "unit": "m",
-      "status": "estimate",
-      "basis": "ESTIMATE (TYSSE station boxes are cut-and-cover; depth not found yet)",
-      "source": null
+      "status": "estimate-in-documented-range",
+      "basis": "Platform depths below street: 'Highway 407 with a depth of 21.1 metres below street level'; 'York University, which extends 18 metres below the surface' (TTC via blogTO, 2025). The TTC also 'did confirm the stations are 20 to 25 metres deep' (RCCAO 2020, §6.0). Rail is about 1 m below platform level (ESTIMATE), so rail depth is about 19–22 m. 20 m is an estimate within the documented range.",
+      "source": {
+        "title": "blogTO, 'New TTC station will claim record for the deepest on the network' (31 Mar 2025)",
+        "url": "https://www.blogto.com/city/2025/03/what-is-deepest-ttc-station/"
+      },
+      "source2": {
+        "title": "RCCAO, 'Station to Station' (Apr 2020), §6.0",
+        "url": "https://rccao.com/research/files/RCCAO-STATION-TO-STATION-REPORT-APRIL2020.pdf"
+      }
     },
     "boreInternalDiameter": {
       "value": 5.4,
       "unit": "m",
       "status": "documented",
-      "basis": "TYSSE bored tunnels 5.4 m internal diameter, 6.1 m bore (TBM magazine 2013; TAC 2012 paper)",
+      "basis": "The Yonge Subway Extension will be constructed with an internal tunnel diameter of 5.4m. This diameter is consistent with that of the current TYSSE Project but slightly larger than the diameter of the Sheppard Twin Tunnels (§3.3.1, p. 5).",
       "source": {
-        "title": "TBM magazine 2013 and TAC 2012 paper",
-        "url": "https://www.tbm-magazine.com/articles/2013/12/01/tysse-twin-bores-complete"
+        "title": "TTC/YRRTC, Yonge Subway Extension Conceptual Design Report, FINAL, March 2012 (McCormick Rankin–Hatch Mott MacDonald JV), §3.3.1 p. 5",
+        "url": "https://www.yrrtc.ca/PDFs/YSE/2012_ReportConceptualDesign.pdf"
       }
     },
     "yonge1954BoxRailDepth": {
