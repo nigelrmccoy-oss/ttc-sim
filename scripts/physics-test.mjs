@@ -122,6 +122,17 @@ function brakeFrom(kmhStart, setup) {
   assert('portals found, Ellis Portal named', prof.portals.length >= 4 && prof.portals.some((p) => p.name === 'Ellis Portal'), `${prof.portals.length} portals`);
   const pt = prof.portals[0];
   assert('rail is below ground at portals', prof.portals.every((p) => p.railM < prof.ground[Math.round(p.s / ds)] - 5), `first portal rail ${pt.railM} m, ground ${prof.ground[Math.round(pt.s / ds)]} m`);
+  const box = prof.structure.boxHeightAboveRail.value;
+  let roofOut = 0, roofWorst = -Infinity, roofWorstS = 0;
+  for (let i = 0; i < N; i++) if (prof.cls[i] === 'tunnel' && prof.construction[i] !== 'covered way') {
+    const above = prof.rail[i] + box - prof.ground[i];
+    if (above > 0.1) roofOut++;
+    if (above > roofWorst) { roofWorst = above; roofWorstS = i * ds; }
+  }
+  assert('no tunnel roof above ground outside covered ways', roofOut === 0, `${roofOut} samples; worst roof ${roofWorst.toFixed(2)} m vs ground at ${(roofWorstS / 1000).toFixed(2)} km`);
+  let westDon = Infinity;
+  for (let i = Math.ceil(34600 / ds); i <= Math.floor(34700 / ds); i++) westDon = Math.min(westDon, prof.ground[i] - prof.rail[i] - box);
+  assert('West Don crossing keeps 1.2 m cover', westDon >= 1.2 - 0.05, `min cover ${westDon.toFixed(2)} m over 34.60-34.70 km`);
   assert('Track.railAt interpolates the profile', Math.abs(tr.railAt(1002.5) - (prof.rail[200] + prof.rail[201]) / 2) < 1e-6);
   assert('Track.gradeAt matches rail slope', Math.abs(tr.gradeAt(5000) - (tr.railAt(5010) - tr.railAt(4990)) / 20) < 1e-9);
   const struct = JSON.parse(await readFile(path.join(root, 'data/structure_depths.json'), 'utf8'));

@@ -136,6 +136,23 @@ for (let i = 0; i < N; i++) if (cls[i] === 'bridge') { // straight deck between 
   for (let k = i; k < j; k++) target[k] = ha + (hb - ha) * ((k - a) / (b - a || 1));
   i = j;
 }
+// Valley crossings: the running tunnel dips so its roof stays under the valley floor (TTC 03).
+const VALLEY_CROSSINGS = [
+  { name: "Hogg's Hollow / West Don", s0: 33700, s1: 34750, treatment: 'lower', minCoverM: 1.2, basis: 'documented: tunnel top 1.2 m below the West Don riverbed (Wikipedia North Yonge subway extension)' },
+  { name: 'Nordheimer Ravine', s0: 17300, s1: 17600, treatment: 'lower', minCoverM: 1.0, basis: 'ESTIMATE' },
+  { name: 'Summerhill dip', s0: 27200, s1: 27300, treatment: 'lower', minCoverM: 1.0, basis: 'ESTIMATE' },
+  { name: 'Cedarvale Ravine, north of St Clair West', s0: 16550, s1: 16850, treatment: 'lower', minCoverM: 1.0, basis: 'ESTIMATE: shallow run found by the TTC 03 roof test, roof was at ground level' },
+];
+const BOX = STRUCTURE.boxHeightAboveRail.value;
+const inCrossing = (i, x) => cls[i] === 'tunnel' && cons[i] !== 'covered way' && S[i] >= x.s0 && S[i] <= x.s1;
+const coverCap = (i, x) => ground[i] - BOX - x.minCoverM;
+// Cap the target with a slope-reachable envelope of the cover caps, so a station inside the crossing (York Mills)
+// sits low enough for its approach to pass under the valley floor at 75% of the max grade.
+for (const x of VALLEY_CROSSINGS) {
+  if (x.treatment !== 'lower') continue;
+  const J = []; for (let i = 0; i < N; i++) if (inCrossing(i, x)) J.push(i);
+  for (const i of J) { let e = Infinity; for (const j of J) e = Math.min(e, coverCap(j, x) + 0.75 * G * Math.abs(S[i] - S[j])); target[i] = Math.min(target[i], e); }
+}
 // Portals: pin the rail so roof + cover sits just below ground at the portal face.
 const portals = [];
 const isTun = (i) => cls[i] === 'tunnel' && !shortTun[i];
@@ -183,9 +200,14 @@ const anchorH = new Map([[0, rail[0]], [N - 1, rail[N - 1]]]);
 for (const [a, b] of platforms) { anchorH.set(a, rail[a]); anchorH.set(b, rail[a]); }
 // Portals are not anchors: the envelope above already put them below ground; the fit may move them slightly.
 const railBeforeFit = rail.slice();
+const valleyCap = new Map();   // sample -> highest allowed rail inside 'lower' valley crossings (0.3 m margin)
+for (const x of VALLEY_CROSSINGS) if (x.treatment === 'lower') for (let i = 0; i < N; i++) if (inCrossing(i, x) && !onPlat[i]) valleyCap.set(i, coverCap(i, x) - 0.3);
+const FIT_ITERS = valleyCap.size ? 40 : 12;
 function fit(anchors) {
   rail = railBeforeFit.slice();
-for (let iter = 0; iter < 12; iter++) {
+for (let iter = 0; iter < FIT_ITERS; iter++) {
+  // Valley crossings: pull samples back under their cover cap, then let the grade/curve limits re-smooth (TTC 03).
+  if (iter) for (const [i, c] of valleyCap) if (rail[i] > c) rail[i] = c;
   const g = rail.map((_, i) => (i === 0 ? 0 : (rail[i] - rail[i - 1]) / DS));
   for (let pass = 0; pass < 3; pass++) {
     for (let i = 1; i < N; i++) g[i] = segFixed(i) ? 0 : Math.max(-G, Math.min(G, g[i]));
@@ -221,6 +243,15 @@ for (const [a, b] of platforms) for (let k = a; k <= b; k++) rail[k] = rail[a];
 // Final safety pass: hard grade limit (moves only the few samples the curve fit pushed past 4%).
 limit(rail);
 for (const p of portals) p.rail = rail[p.i];
+for (const x of VALLEY_CROSSINGS) {
+  let worst = -Infinity, nCov = 0;
+  for (let i = 0; i < N; i++) if (inCrossing(i, x)) {
+    const above = rail[i] + BOX - ground[i];
+    worst = Math.max(worst, above);
+    if (above > 0) { cons[i] = 'covered way'; nCov++; }
+  }
+  console.log(`valley ${x.name}: worst roof ${worst > 0 ? worst.toFixed(2) + ' m above' : (-worst).toFixed(2) + ' m below'} ground${nCov ? `, ${nCov} samples left as covered way` : ''}`);
+}
 
 const grade = rail.map((_, i) => (i === 0 ? rail[1] - rail[0] : rail[i] - rail[i - 1]) / DS);
 let maxG = 0, maxGs = 0;
