@@ -74,13 +74,29 @@ function construction(s, cls) {
     if (stn && wst[stn.name]?.structure === 'open cut') return 'open cut';
     return s > pE('Bloor-Yonge') && s < pS('Eglinton') ? 'open cut' : 'at-grade';
   }
+  // TTC 04 (docs/depth-findings.md): Spadina tunnel under Casa Loma, Cedarvale ravines, North Yonge twin bores.
+  // Davenport Rd ~18180 m and Russell Hill Dr ~17410 m are ESTIMATE chainages projected from map coordinates.
+  if (s >= 17410 && s <= 18180) return 'bored (Spadina, under Casa Loma)';
+  if (s >= pE('Cedarvale') && s < 17410) return 'box (Cedarvale)';
+  if (s >= pE('Eglinton') && s < pS('Sheppard-Yonge') + 0.001) {
+    if (inStation(s, 20)) return 'box';
+    if (s <= pE('Eglinton') + 300) return 'box';                                   // tail track, ESTIMATE length
+    if (s >= pS('Lawrence') - 250 && s <= pE('Lawrence') + 40) return 'box';       // station + scissors crossover
+    if (s >= 34300 && s <= pE('York Mills') + 150) return 'box';                   // Hogg's Hollow cut-and-cover
+    if (s >= pS('Sheppard-Yonge') - 381) return 'box';                             // 1249 ft before Sheppard
+    return 'bored (North Yonge)';
+  }
+  if (s > pE('Sheppard-Yonge')) return 'box';                                      // Sheppard -> Finch cut-and-cover
   const stn = inStation(s, 20);
   if (s < pS('Sheppard West') - 100) return stn ? 'box (TYSSE station)' : 'bored (TYSSE twin)';
   if (s > pE('Museum') + 30 && s < pS('Osgoode') - 30) return 'bored (University)';
   if (s >= pS('Union') - 200 && s <= pS('Eglinton') + 200) return 'box (Yonge 1954)';
   return 'box';
 }
-const railDepth = (c) => ({
+const railDepth = (c, s) => (s >= pS('Lawrence') - 40 && s <= pE('Lawrence') + 40 && c === 'box') ? STRUCTURE.lawrenceRailDepth.value : ({
+  'bored (North Yonge)': STRUCTURE.northYongeBoredRailDepth.value,
+  'bored (Spadina, under Casa Loma)': STRUCTURE.spadinaMinedRailDepth.value,
+  'box (Cedarvale)': STRUCTURE.cedarvaleBoxRailDepth.value,
   'bored (TYSSE twin)': STRUCTURE.tysseBoredRailDepth.value,
   'box (TYSSE station)': STRUCTURE.tysseStationRailDepth.value,
   'bored (University)': STRUCTURE.universityBoredRailDepth.value,
@@ -125,7 +141,7 @@ for (let i = 0; i < N; i++) if (cls[i] === 'tunnel') {
 }
 const target = S.map((s, i) => {
   if (shortTun[i]) return gSm[i];
-  if (cls[i] === 'tunnel') return gTun[i] - railDepth(cons[i]);
+  if (cls[i] === 'tunnel') return gTun[i] - railDepth(cons[i], s);
   if (cls[i] === 'open') return gSm[i] - (cons[i] === 'open cut' ? STRUCTURE.rosedaleCutDepth.value * (inStation(s, 60)?.name === 'Rosedale' ? 1 : 0.5) : 0);
   return NaN; // bridge: interpolated below
 });
@@ -139,7 +155,7 @@ for (let i = 0; i < N; i++) if (cls[i] === 'bridge') { // straight deck between 
 // Valley crossings: the running tunnel dips so its roof stays under the valley floor (TTC 03).
 const VALLEY_CROSSINGS = [
   { name: "Hogg's Hollow / West Don", s0: 33700, s1: 34750, treatment: 'lower', minCoverM: 1.2, basis: 'documented: tunnel top 1.2 m below the West Don riverbed (Wikipedia North Yonge subway extension)' },
-  { name: 'Nordheimer Ravine', s0: 17300, s1: 17600, treatment: 'lower', minCoverM: 1.0, basis: 'ESTIMATE' },
+  { name: 'Nordheimer Ravine', s0: 17150, s1: 17600, treatment: 'lower', minCoverM: 1.0, basis: 'ESTIMATE (starts 150 m north of the ravine so the shallow Cedarvale box can dip in time)' },
   { name: 'Summerhill dip', s0: 27200, s1: 27300, treatment: 'lower', minCoverM: 1.0, basis: 'ESTIMATE' },
   { name: 'Cedarvale Ravine, north of St Clair West', s0: 16550, s1: 16850, treatment: 'lower', minCoverM: 1.0, basis: 'ESTIMATE: shallow run found by the TTC 03 roof test, roof was at ground level' },
 ];

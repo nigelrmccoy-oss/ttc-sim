@@ -104,6 +104,48 @@
       "status": "estimate",
       "basis": "ESTIMATE: minimum vertical curve radius (m) used to round grade changes",
       "source": null
+    },
+    "northYongeBoreDiameter": {
+      "value": 4.9,
+      "unit": "m",
+      "status": "documented",
+      "basis": "North Yonge twin tunnels Eglinton-Sheppard are 4.9 m (16 ft) diameter (Wikipedia North Yonge subway extension; docs/depth-findings.md Table B)",
+      "note": "Not stated whether this is the internal diameter.",
+      "source": {
+        "title": "Wikipedia, North Yonge subway extension",
+        "url": "https://en.wikipedia.org/wiki/North_Yonge_subway_extension"
+      }
+    },
+    "northYongeBoredRailDepth": {
+      "value": 14,
+      "unit": "m",
+      "status": "estimate",
+      "basis": "ESTIMATE: North Yonge bored twin tunnels (manual shields Eglinton-Lawrence and York Mills-Sheppard, TBM Lawrence-York Mills); no rail depth found",
+      "source": null
+    },
+    "spadinaMinedRailDepth": {
+      "value": 16,
+      "unit": "m",
+      "status": "estimate",
+      "basis": "ESTIMATE: Spadina tunnel under Casa Loma, Davenport Rd to Russell Hill Dr (built in tunnel per docs/depth-findings.md); no depth found",
+      "source": null
+    },
+    "lawrenceRailDepth": {
+      "value": 18.3,
+      "unit": "m",
+      "status": "documented",
+      "basis": "Lawrence station is 18.3 m below the intersection of Yonge and Lawrence (TTC via blogTO 2025); applying it to the rail is an ESTIMATE interpretation",
+      "source": {
+        "title": "blogTO, 'New TTC station will claim record for the deepest on the network' (31 Mar 2025)",
+        "url": "https://www.blogto.com/city/2025/03/what-is-deepest-ttc-station/"
+      }
+    },
+    "cedarvaleBoxRailDepth": {
+      "value": 7,
+      "unit": "m",
+      "status": "estimate",
+      "basis": "ESTIMATE: shallow cut-and-cover through the Cedarvale / Forest Hill ravines (docs/depth-findings.md)",
+      "source": null
     }
   }
 }
