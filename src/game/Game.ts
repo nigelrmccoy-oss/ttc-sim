@@ -7,6 +7,8 @@ import { Terrain } from './Terrain';
 import { Track, type LineData, type ProfileData, type StationInfo } from './Track';
 import { Train } from './Train';
 import { buildWorld, layoutStations, type StationLayout, type WorldStats } from './World';
+import { TrainAudio } from './Audio';
+import { lat } from './Constants';
 
 const FIXED_DT = 1 / 120;
 /** ESTIMATE: tolerance for a "good" platform stop, metres either side of the stop mark. */
@@ -45,6 +47,7 @@ export interface SimDebug {
   trainModel: 'glb' | 'boxes';
   world?: WorldStats;
   scenery?: SceneryStats;
+  audio?: { started: boolean; muted: boolean }; // Add audio state to SimDebug
 }
 
 export class Game {
@@ -68,6 +71,7 @@ export class Game {
   private fpsN = 0;
   private imageryT = 0;
   readonly debug: SimDebug;
+  private audio: TrainAudio; // Add TrainAudio instance
 
   constructor(container: HTMLElement, data: GameData) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -133,6 +137,11 @@ export class Game {
     };
     window.addEventListener('resize', () => this.resize());
     this.resize();
+
+    this.audio = new TrainAudio(); // Initialize TrainAudio
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyM') { this.audio.mute = !this.audio.mute; e.preventDefault(); } // Toggle mute on 'KeyM'
+    }, { once: true });
   }
 
   /** Debug/test hook: put the head of the train at chainage s, stopped. */
@@ -184,6 +193,7 @@ export class Game {
     this.updateLights(st.s);
     this.imageryT += dt;
     if (this.terrain && this.imageryT > 0.5) { this.imageryT = 0; this.terrain.updateImagery(this.camera.position); }
+    this.audio.update(st.v, this.physics.lever, this.track.classAt(st.s) === 'tunnel', dt); // Update audio state
     this.renderer.render(this.scene, this.camera);
     this.updateHud();
 
@@ -195,6 +205,7 @@ export class Game {
       gradePct: this.track.gradeAt(st.s) * 100, railElevM: this.track.railAt(st.s), section: this.track.constructionAt(st.s),
       drawCalls: info.calls, triangles: info.triangles, hiResTiles: this.terrain?.hiResLoaded ?? 0,
       trainModel: this.train.model,
+      audio: { started: this.audio.started, muted: this.audio.mute }, // Fill audio state
     });
   }
 
@@ -203,8 +214,8 @@ export class Game {
     this.sun.position.copy(cam).addScaledVector(this.sunDir, 400);
     this.sun.target.position.copy(cam);
     const p = this.track.poseAt(headS + 0.5), a = this.track.poseAt(headS + 60);
-    this.headlight.position.set(p.x, p.y + 1.4, p.z);
-    this.headlight.target.position.set(a.x, a.y + 0.5, a.z);
+    this.headlight.position.set(p.x - p.tz * lat, p.y + 2.6, p.z + p.tx * lat);
+    this.headlight.target.position.set(a.x - a.tz * lat * 0.3, a.y + 1.8, a.z + a.tx * lat * 0.3);
     // Inside tunnels, sky light is mostly blocked: dim the hemisphere fill.
     const inTunnel = this.track.classAt(headS) === 'tunnel' && this.cabView;
     this.hemi.intensity += ((inTunnel ? 0.3 : 0.9) - this.hemi.intensity) * 0.05;
