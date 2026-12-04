@@ -107,17 +107,62 @@ const opened = (s) => {
   const iso = l1 ?? s.match(/\(\s*(\d{4}-\d{2}-\d{2})\s*\)/);
   return iso ? iso[1] : s.split(';')[0].trim();
 };
-const NUM = { one: 1, single: 1, two: 2, three: 3, four: 4, five: 5 };
-function levels(rows, text) {
-  if (rows.Levels) return { value: rows.Levels, basis: 'infobox' };
-  const m = text.match(/\b(one|two|three|four|five|single|\d)[- ](?:level|storey|story)\b/i) ?? text.match(/\b(one|two|three|four|five|\d) (?:levels|storeys|floors)\b/i);
-  if (!m) return null;
-  const n = NUM[m[1].toLowerCase()] ?? +m[1];
-  return { value: n, basis: `article text: "${m[0]}"` };
+const NUM = { one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+const NUMW = 'one|two|three|four|five|six|single|\\d';
+const quote = (m) => m[0].replace(/\s+/g, ' ').trim().slice(0, 120);
+
+// Distinct "… level" / Concourse rows of the station-layout wikitable (the one that lists "Platform level").
+function layoutLevels(html) {
+  const labels = new Set();
+  for (const t of html.matchAll(/<table class="wikitable"[\s\S]*?<\/table>/g)) {
+    if (!/platform level/i.test(t[0])) continue;
+    for (const tr of t[0].matchAll(/<tr[\s\S]*?<\/tr>/g)) {
+      const cell = tr[0].match(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/);
+      const label = cell ? strip(cell[1]) : '';
+      if (/level/i.test(label) && label.length < 40) labels.add(label.toLowerCase());
+    }
+  }
+  return labels.size >= 2 ? { value: labels.size, basis: `station-layout table rows: ${[...labels].join(', ')}`.slice(0, 160) } : null;
 }
-function neighbourhood(lead) {
-  const pats = [/in the ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*) (?:neighbourhood|area|district)/, /neighbourhood of ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*)/, /located in ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*)/];
-  for (const p of pats) { const m = lead.match(p); if (m && !/Toronto$|Ontario/.test(m[1])) return m[1]; }
+// Unknown stays null; every non-null value carries a basis (row label or a quote of at most 120 characters).
+function levels(rows, text, html = '') {
+  if (rows.Levels) return { value: rows.Levels, basis: 'infobox row "Levels"' };
+  // "The station has six levels" / "built on five levels" beat a passing "three-level" elsewhere in the article.
+  const kinds = '(?:vertical |underground )?(?:levels?|storeys?|stories|floors)\\b(?!\\s+(?:above|below|higher|lower|up|down))';
+  const strong = new RegExp(`\\b(?:has|is on|built on|consists of|on) (${NUMW}) ${kinds}`, 'i');
+  const weak = new RegExp(`\\b(${NUMW})[- ]${kinds}`, 'i');
+  const body = html ? strip(html.slice(html.indexOf('</table>', html.indexOf('class="infobox')))) : text;
+  const m = body.match(strong) ?? text.match(weak);
+  if (m) {
+    const n = NUM[m[1].toLowerCase()] ?? +m[1];
+    return { value: n, basis: `article text: "${quote(m)}"` };
+  }
+  return layoutLevels(html);
+}
+const PLACE = "([A-Z][\\w'.]*(?:[\\s\\u2013-]+[A-Z][\\w'.]*)*)";
+const STREETY = /\d|\b(?:Street|Road|Avenue|Boulevard|Drive|Highway|Gate|Crescent|Park$|Way|Lane|Shopping|Centre|Mall|Plaza|Queen's)\b/;
+function neighbourhood(rows, lead, all = '') {
+  for (const k of ['Neighbourhood', 'Neighborhood']) if (rows[k]) return { value: rows[k], basis: `infobox row "${k}"` };
+  const pats = [
+    new RegExp(`serves the ${PLACE} neighbourhood\\b`),
+    new RegExp(`neighbourhood of ${PLACE}`),
+    new RegExp(`${PLACE}, a neighbourhood\\b`),
+    new RegExp(`\\b(?:in|of|the) (?:the )?(?:surrounding |nearby |local )?${PLACE} neighbourhood\\b`),
+    new RegExp(`${PLACE} neighbourhood\\b`),
+    new RegExp(`located in ${PLACE}`),
+  ];
+  for (const text of [lead, all]) {
+    for (const p of pats) {
+      const m = text.match(p);
+      if (m && !/Toronto$|Ontario|^The |^It /.test(m[1])) return { value: m[1].replace(/^(?:The|Nearby|Surrounding) /, ''), basis: `article text: "${quote(m)}"` };
+    }
+  }
+  // Infobox Location / Address: a place name before ", Toronto" (street addresses and venues are not neighbourhoods).
+  for (const k of ['Location', 'Address']) {
+    const parts = (rows[k] ?? '').split(/\s*[,;]\s*/).filter(Boolean);
+    const i = parts.findIndex((x) => /^(?:Toronto|Vaughan)$/.test(x));
+    if (i > 0 && !STREETY.test(parts[i - 1]) && /^[A-Z]/.test(parts[i - 1])) return { value: parts[i - 1], basis: `infobox row "${k}"` };
+  }
   return null;
 }
 
@@ -147,14 +192,14 @@ for (const st of line.stations) {
     platformsRaw: rows.Platforms ?? null,
     platformType: platformType(rows.Platforms),
     tracks: rows.Tracks ? +rows.Tracks.match(/\d+/)?.[0] || rows.Tracks : null,
-    levels: levels(rows, all),
+    levels: levels(rows, all, art.html),
     structure: structure(rows, lead),
     structureRaw: rows['Structure type'] ?? null,
-    neighbourhood: neighbourhood(lead) ?? neighbourhood(all),
+    neighbourhood: neighbourhood(rows, lead, all),
     address: rows.Location ?? rows.Address ?? null,
   };
   out.push(rec);
-  console.log(`${rec.coordMismatch ? 'MISMATCH' : 'ok      '} ${st.name.padEnd(28)} ${String(rec.wikiVsOsmM).padStart(5)} m  ${String(rec.platformType).padEnd(12)} ${String(rec.structure).padEnd(12)} ${rec.opened}  lv=${rec.levels?.value} nb=${rec.neighbourhood}`);
+  console.log(`${rec.coordMismatch ? 'MISMATCH' : 'ok      '} ${st.name.padEnd(28)} ${String(rec.wikiVsOsmM).padStart(5)} m  ${String(rec.platformType).padEnd(12)} ${String(rec.structure).padEnd(12)} ${rec.opened}  lv=${rec.levels?.value} nb=${rec.neighbourhood?.value}`);
 }
 fs.writeFileSync(path.join(root, 'public/data/line1_stations.json'), JSON.stringify({
   source: {

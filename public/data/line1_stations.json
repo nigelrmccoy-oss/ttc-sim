@@ -86,7 +86,7 @@
    "tracks": 2,
    "levels": {
     "value": 3,
-    "basis": "article text: \"three levels\""
+    "basis": "article text: \"has three levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground",
@@ -205,7 +205,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Bathurst Manor",
+   "neighbourhood": {
+    "value": "Bathurst Manor",
+    "basis": "article text: \"in the Bathurst Manor neighbourhood\""
+   },
    "address": "1035 Sheppard Avenue West ; Toronto , Ontario,; Canada"
   },
   {
@@ -344,11 +347,14 @@
    "tracks": 1,
    "levels": {
     "value": 2,
-    "basis": "article text: \"two levels\""
+    "basis": "article text: \"has two levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground / at grade",
-   "neighbourhood": null,
+   "neighbourhood": {
+    "value": "Cedarvale",
+    "basis": "article text: \"the nearby Cedarvale neighbourhood\""
+   },
    "address": "1300 Eglinton Avenue West; Toronto , Ontario; Canada"
   },
   {
@@ -404,7 +410,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Annex",
+   "neighbourhood": {
+    "value": "Annex",
+    "basis": "article text: \"in the Annex neighbourhood\""
+   },
    "address": "263 Dupont Street ; Toronto , Ontario; Canada"
   },
   {
@@ -432,7 +441,7 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "The Annex",
+   "neighbourhood": null,
    "address": "6 Spadina Road; Toronto , Ontario; Canada"
   },
   {
@@ -488,10 +497,7 @@
    "platformsRaw": "Centre platform",
    "platformType": "island",
    "tracks": 2,
-   "levels": {
-    "value": 1,
-    "basis": "article text: \"one level\""
-   },
+   "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
    "neighbourhood": null,
@@ -661,7 +667,7 @@
    "tracks": 2,
    "levels": {
     "value": 3,
-    "basis": "article text: \"three levels\""
+    "basis": "article text: \"built on three levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground",
@@ -720,7 +726,7 @@
    "tracks": 2,
    "levels": {
     "value": 3,
-    "basis": "article text: \"three levels\""
+    "basis": "article text: \"built on three levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground",
@@ -779,7 +785,7 @@
    "tracks": 2,
    "levels": {
     "value": 2,
-    "basis": "article text: \"two levels\""
+    "basis": "article text: \"built on two levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground",
@@ -842,7 +848,10 @@
    "levels": null,
    "structure": "open cut",
    "structureRaw": "Open cut",
-   "neighbourhood": null,
+   "neighbourhood": {
+    "value": "Rosedale",
+    "basis": "article text: \"the nearby Rosedale neighbourhood\""
+   },
    "address": "7 Crescent Road; Toronto , Ontario; Canada"
   },
   {
@@ -870,7 +879,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": null,
+   "neighbourhood": {
+    "value": "Summerhill",
+    "basis": "article text: \"the surrounding Summerhill neighbourhood\""
+   },
    "address": "16 Shaftesbury Avenue; Toronto, Ontario; Canada"
   },
   {
@@ -895,7 +907,10 @@
    "platformsRaw": "Side platforms",
    "platformType": "side",
    "tracks": 2,
-   "levels": null,
+   "levels": {
+    "value": 3,
+    "basis": "article text: \"has three vertical levels\""
+   },
    "structure": "underground",
    "structureRaw": "Underground",
    "neighbourhood": null,
@@ -925,7 +940,7 @@
    "tracks": 3,
    "levels": {
     "value": 3,
-    "basis": "article text: \"three levels\""
+    "basis": "article text: \"is on three levels\""
    },
    "structure": "surface",
    "structureRaw": "Above ground",
@@ -955,12 +970,15 @@
    "platformType": "island",
    "tracks": 2,
    "levels": {
-    "value": 3,
-    "basis": "article text: \"three-level\""
+    "value": 6,
+    "basis": "article text: \"has six levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": null,
+   "neighbourhood": {
+    "value": "Yonge–Eglinton",
+    "basis": "article text: \"of the Yonge–Eglinton neighbourhood\""
+   },
    "address": "2190 Yonge Street; Toronto , Ontario; Canada"
   },
   {
@@ -987,7 +1005,7 @@
    "tracks": 2,
    "levels": {
     "value": 4,
-    "basis": "article text: \"four levels\""
+    "basis": "article text: \"is on four levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground",
@@ -1019,7 +1037,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Hoggs Hollow",
+   "neighbourhood": {
+    "value": "Hoggs Hollow",
+    "basis": "article text: \"neighbourhood of Hoggs Hollow\""
+   },
    "address": "4015 Yonge Street ; Toronto , Ontario; Canada"
   },
   {
@@ -1046,7 +1067,7 @@
    "tracks": 4,
    "levels": {
     "value": 5,
-    "basis": "article text: \"five levels\""
+    "basis": "article text: \"built on five levels\""
    },
    "structure": "underground",
    "structureRaw": "Underground",
@@ -1078,7 +1099,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Willowdale",
+   "neighbourhood": {
+    "value": "Willowdale",
+    "basis": "article text: \"in the Willowdale neighbourhood\""
+   },
    "address": "5102 Yonge Street; Toronto, Ontario; Canada"
   },
   {

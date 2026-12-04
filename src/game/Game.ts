@@ -268,7 +268,7 @@ export class Game {
           inf?.platformType ? `Platforms: ${inf.platformType}` : null,
           inf?.structure ? `Station: ${inf.structure}` : null,
           `Levels: ${lv}`,
-          inf?.neighbourhood ? `Area: ${inf.neighbourhood}` : null,
+          inf?.neighbourhood ? `Area: ${inf.neighbourhood.value}` : null,
           inf?.wikipedia ? `Source: Wikipedia, “${inf.wikipedia.title.replace(/_/g, ' ')}”` : null,
         ].filter(Boolean).join('\n');
         panel.style.display = 'block';

@@ -21,7 +21,7 @@ export interface StationInfo {
   platformType: string | null;
   levels: { value: number | string; basis: string } | null;
   structure: string | null;
-  neighbourhood: string | null;
+  neighbourhood: { value: string; basis: string } | null;
 }
 
 export interface LineData {
