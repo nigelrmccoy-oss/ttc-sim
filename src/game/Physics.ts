@@ -29,7 +29,7 @@ export const MAX_SERVICE_BRAKE = 1.3;
 /** ESTIMATE: emergency brake deceleration, m/s^2. */
 export const EMERGENCY_BRAKE = 1.6;
 /** ESTIMATE: comfort jerk limit for traction/service braking, m/s^3. */
-export const JERK_LIMIT = 0.8;
+export const JERK_LIMIT = 1.0; // Tuned to 1.0 m/s^3 for snappier notch response
 /** ESTIMATE: jerk limit applied when the emergency brake is active, m/s^3. */
 export const EMERGENCY_JERK_LIMIT = 3.0;
 /** ESTIMATE: Davis resistance coefficients, expressed as deceleration (m/s^2): A + B v + C v^2. */
