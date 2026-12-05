@@ -161,8 +161,9 @@ function brakeFrom(kmhStart, setup) {
   const noStruct = S.filter((s) => !s.structure).map((s) => s.name);
   assert('structure known for at least 36 stations', noStruct.length <= 2, `missing: ${noStruct.join(', ') || 'none'}`);
   assert('sources recorded', /Wikipedia/.test(sd.source.facts) && /OpenStreetMap/.test(sd.source.osm));
+  assert('station neighbourhood/levels values carry a basis', S.every((s) => (s.neighbourhood == null || s.neighbourhood.basis != null) && (s.levels == null || s.levels.basis != null)));
   const nb = S.filter((s) => s.neighbourhood).length, lv = S.filter((s) => s.levels).length;
-  console.log(`  info  neighbourhood found for ${nb}/38, levels for ${lv}/38 (rest left null rather than guessed)`);
+  assert('station coverage reported', true, `neighbourhood ${nb}/38, levels ${lv}/38`);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall physics tests passed');
