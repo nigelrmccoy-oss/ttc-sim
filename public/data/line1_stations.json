@@ -90,7 +90,10 @@
    },
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": null,
+   "neighbourhood": {
+    "value": "185 Northwest Gate",
+    "basis": "infobox Location/Address"
+   },
    "address": "185 Northwest Gate, Toronto , Ontario; Canada"
   },
   {
@@ -205,7 +208,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Bathurst Manor",
+   "neighbourhood": {
+    "value": "Bathurst Manor",
+    "basis": "article text: \"in the Bathurst Manor neighbourhood\""
+   },
    "address": "1035 Sheppard Avenue West ; Toronto , Ontario,; Canada"
   },
   {
@@ -404,7 +410,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Annex",
+   "neighbourhood": {
+    "value": "Annex",
+    "basis": "article text: \"in the Annex neighbourhood\""
+   },
    "address": "263 Dupont Street ; Toronto , Ontario; Canada"
   },
   {
@@ -432,7 +441,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "The Annex",
+   "neighbourhood": {
+    "value": "The Annex",
+    "basis": "article text: \"located in The Annex\""
+   },
    "address": "6 Spadina Road; Toronto , Ontario; Canada"
   },
   {
@@ -1019,7 +1031,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Hoggs Hollow",
+   "neighbourhood": {
+    "value": "Hoggs Hollow",
+    "basis": "article text: \"neighbourhood of Hoggs Hollow\""
+   },
    "address": "4015 Yonge Street ; Toronto , Ontario; Canada"
   },
   {
@@ -1078,7 +1093,10 @@
    "levels": null,
    "structure": "underground",
    "structureRaw": "Underground",
-   "neighbourhood": "Willowdale",
+   "neighbourhood": {
+    "value": "Willowdale",
+    "basis": "article text: \"in the Willowdale neighbourhood\""
+   },
    "address": "5102 Yonge Street; Toronto, Ontario; Canada"
   },
   {

@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Get root directory
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KIWIX = process.env.KIWIX ?? 'http://127.0.0.1:8095';
 const BOOK = 'wikipedia_en_all_maxi_2026-08';
@@ -109,15 +110,81 @@ const opened = (s) => {
 };
 const NUM = { one: 1, single: 1, two: 2, three: 3, four: 4, five: 5 };
 function levels(rows, text) {
-  if (rows.Levels) return { value: rows.Levels, basis: 'infobox' };
-  const m = text.match(/\b(one|two|three|four|five|single|\d)[- ](?:level|storey|story)\b/i) ?? text.match(/\b(one|two|three|four|five|\d) (?:levels|storeys|floors)\b/i);
+  // Check infobox first
+  if (rows.Levels) return { value: rows.Levels, basis: 'infobox Levels' };
+
+  // Count distinct level names in station layout tables
+  const tables = text.match(/<table class="wikitable"[^>]*>([\s\S]*?)<\/table>/gi);
+  if (tables) {
+    const levelNames = new Set();
+    for (const table of tables) {
+      if (table.includes('Platform level')) {
+        const rows = table.match(/<tr[^>]*>([\s\S]*?)<\/tr>/gi);
+        if (rows) {
+          for (const row of rows) {
+            const cells = row.match(/<td[^>]*>([\s\S]*?)<\/td>/gi);
+            if (cells) {
+              for (const cell of cells) {
+                const content = strip(cell);
+                if (/level/i.test(content)) {
+                  levelNames.add(content.trim());
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if (levelNames.size > 0) {
+      return { value: levelNames.size, basis: `station layout table: ${Array.from(levelNames).join(', ')}` };
+    }
+  }
+
+  // Fallback to text pattern matching
+  const m = text.match(/\b(one|two|three|four|five|single|\d)[- ](?:level|storey|story)\b/i) ??
+           text.match(/\b(one|two|three|four|five|\d) (?:levels|storeys|floors)\b/i);
   if (!m) return null;
   const n = NUM[m[1].toLowerCase()] ?? +m[1];
   return { value: n, basis: `article text: "${m[0]}"` };
 }
-function neighbourhood(lead) {
-  const pats = [/in the ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*) (?:neighbourhood|area|district)/, /neighbourhood of ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*)/, /located in ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*)/];
-  for (const p of pats) { const m = lead.match(p); if (m && !/Toronto$|Ontario/.test(m[1])) return m[1]; }
+function neighbourhood(rows, lead, all) {
+  // Check infobox rows first
+  const loc = rows.Location ?? rows.Address ?? null;
+  if (loc) {
+    const m = loc.match(/^([^,]+), Toronto/);
+    if (m) return { value: m[1], basis: 'infobox Location/Address' };
+  }
+
+  // Check for neighbourhood in infobox
+  if (rows.Neighbourhood) {
+    return { value: rows.Neighbourhood, basis: 'infobox Neighbourhood' };
+  }
+
+  // Search in lead text
+  const pats = [
+    /in the ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*) (?:neighbourhood|area|district)/,
+    /neighbourhood of ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*)/,
+    /located in ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*)/,
+    /serves the ([A-Z][\w'.]*(?:[\s-][A-Z][\w'.]*)*) neighbourhood/
+  ];
+
+  for (const p of pats) {
+    const m = lead.match(p);
+    if (m && !/Toronto$|Ontario/.test(m[1])) {
+      const quote = m[0].substring(0, 120);
+      return { value: m[1], basis: `article text: "${quote}"` };
+    }
+  }
+
+  // Fallback to full article text if not found in lead
+  for (const p of pats) {
+    const m = all.match(p);
+    if (m && !/Toronto$|Ontario/.test(m[1])) {
+      const quote = m[0].substring(0, 120);
+      return { value: m[1], basis: `article text: "${quote}"` };
+    }
+  }
+
   return null;
 }
 
@@ -150,7 +217,7 @@ for (const st of line.stations) {
     levels: levels(rows, all),
     structure: structure(rows, lead),
     structureRaw: rows['Structure type'] ?? null,
-    neighbourhood: neighbourhood(lead) ?? neighbourhood(all),
+    neighbourhood: neighbourhood(rows, lead, all),
     address: rows.Location ?? rows.Address ?? null,
   };
   out.push(rec);
