@@ -55,6 +55,14 @@ export const STATION_ROOF_M = 5.6;
 /** Documented: TYSSE bored tunnels have a 5.4 m internal diameter (TBM magazine 2013; TAC 2012). */
 export const BORE_ID_M = 5.4;
 export const BORE_AXIS_ABOVE_RAIL_M = 1.7; // ESTIMATE (rail ~1 m above invert)
+
+/** Bore diameters by construction label (ESTIMATE where not documented). */
+export const BORE_ID_BY_CONSTRUCTION: Record<string, { id: number; basis: string }> = {
+  'bored (TYSSE twin)': { id: 5.4, basis: 'documented: TYSSE bored tunnels have a 5.4 m internal diameter (TBM magazine 2013; TAC 2012)' },
+  'bored (North Yonge)': { id: 4.9, basis: 'documented: North Yonge bored tunnels have a 4.9 m internal diameter (TTC 04)' },
+  'bored (Spadina, under Casa Loma)': { id: 4.9, basis: 'ESTIMATE: same era as North Yonge' },
+  'bored (University)': { id: 5.4, basis: 'ESTIMATE: keep at 5.4 m' },
+};
 export const RING_WIDTH_M = 1.5;           // ESTIMATE lining ring width
 export const BLEND_M = 80;                 // track spread taper at island platforms
 
@@ -113,8 +121,8 @@ function boxSection(track: Track, layouts: StationLayout[], s: number): XS[] {
   return [[right, -0.4], [right, roof], [left, roof], [left, -0.4]];
 }
 
-function boredSection(): XS[] {
-  const r = BORE_ID_M / 2, cy = BORE_AXIS_ABOVE_RAIL_M;
+function boredSection(idM: number): XS[] {
+  const r = idM / 2, cy = BORE_AXIS_ABOVE_RAIL_M; // ESTIMATE: rail about 1 m above the invert
   const a0 = Math.asin((-0.4 - cy) / r); // where the circle meets the track bed
   const pts: XS[] = [];
   const n = 28;
@@ -215,7 +223,8 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
         add(sweep(track, r.s0, r.s1, (s) => boxSection(track, layouts, s), 4, false), stationAt(layouts, (r.s0 + r.s1) / 2, 0) ? mats.stationWall : mats.box, true);
       } else if (r.k === 'bored') {
         stats.tunnelM += len; stats.boredM += len;
-        add(sweep(track, r.s0, r.s1, boredSection, 3, false, RING_WIDTH_M), mats.bore, true);
+        const bore = BORE_ID_BY_CONSTRUCTION[r.k] ?? { id: 5.4, basis: 'default' };
+        add(sweep(track, r.s0, r.s1, () => boredSection(bore.id), 3, false, RING_WIDTH_M), mats.bore, true);
       } else if (r.k === 'bridge') {
         stats.viaductM += len;
         add(sweep(track, r.s0, r.s1, (s) => { const o = otherTrackLat(track, layouts, s) ?? -TRACK_SPACING_M; return boxXS(o - 2.6, 2.6, -1.8, -0.55); }, 4, true), mats.deck, true);
