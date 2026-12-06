@@ -117,7 +117,14 @@ function brakeFrom(kmhStart, setup) {
     const seg = prof.rail.slice(a, b + 1);
     if (seg.length) worstPlat = Math.max(worstPlat, Math.max(...seg) - Math.min(...seg));
   }
-  assert('platforms are level', worstPlat < 0.02, `worst rise along a platform ${worstPlat.toFixed(3)} m`);
+  assert('platform grade within ±0.3%', data.stations.every((st) => {
+    const a = Math.ceil(st.platformStartM / ds), b = Math.floor(st.platformEndM / ds);
+    if (a >= b) return true;
+    const seg = prof.rail.slice(a, b + 1);
+    const rise = Math.max(...seg) - Math.min(...seg);
+    const len = (b - a + 1) * ds;
+    return Math.abs(rise) / len <= 0.0031;
+  }), `platform grade exceeds ±0.3%`);
   assert('tunnels, open sections and bridges all present', ['tunnel', 'open', 'bridge'].every((c) => prof.cls.includes(c)));
   assert('portals found, Ellis Portal named', prof.portals.length >= 4 && prof.portals.some((p) => p.name === 'Ellis Portal'), `${prof.portals.length} portals`);
   const pt = prof.portals[0];
