@@ -48,7 +48,7 @@ async function loadRoute(short: string, dir = 0): Promise<{ mode: Mode; line: Li
         osmPlatformWay: null,
         chainageM: stop.chainageM,
         stopOffsetM: 0,
-        platformLengthM: mode === 'subway' ? 150 : mode === 'lrt' ? 90 : mode === 'streetcar' ? 30 : 12,
+        platformLengthM: mode === 'subway' ? 150 : mode === 'lrt' ? 90 : mode === 'streetcar' ? 30 : 12, // ESTIMATE
         platformStartM: null,
         platformEndM: null,
         platformSideEstimate: 'right'
