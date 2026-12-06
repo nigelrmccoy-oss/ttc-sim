@@ -327,6 +327,60 @@ if (process.env.PROFILE_ONLY) process.exit(0);
 
 // ---------- Terrain tiles (z15 web mercator, 129x129 vertices, carved around the line) ----------
 const Z = 15, GRID = 129, CORRIDOR = 600;
+const RAW_CACHE_PATH = path.join(root, 'scripts/raw/terrain-raw.bin');
+const RAW_META_PATH = path.join(root, 'scripts/raw/terrain-raw.json');
+
+async function loadRawCache() {
+  if (!process.env.DESIGN_ONLY) return null;
+
+  if (!fs.existsSync(RAW_CACHE_PATH) || !fs.existsSync(RAW_META_PATH)) {
+    throw new Error(`DESIGN_ONLY mode requires terrain cache at ${RAW_CACHE_PATH} and ${RAW_META_PATH}. Run without DESIGN_ONLY first to generate.`);
+  }
+
+  const meta = JSON.parse(fs.readFileSync(RAW_META_PATH, 'utf8'));
+  if (meta.grid !== GRID) {
+    throw new Error(`Terrain cache grid size ${meta.grid} does not match expected ${GRID}`);
+  }
+
+  const bin = fs.readFileSync(RAW_CACHE_PATH);
+  const tiles = meta.tiles.map(t => t.split(',').map(Number));
+  const rawHeights = new Map();
+  let offset = 0;
+
+  for (const [tx, ty] of tiles) {
+    const key = `${tx},${ty}`;
+    const h = new Float32Array(GRID * GRID);
+    for (let i = 0; i < GRID * GRID; i++) {
+      h[i] = bin.readFloatLE(offset);
+      offset += 4;
+    }
+    rawHeights.set(key, h);
+  }
+
+  return { tiles, heights: rawHeights };
+}
+
+async function sampleRawCache(tx, ty, lat0, lat1, lon0, lon1) {
+  const cache = await loadRawCache();
+  if (!cache) return null;
+
+  const key = `${tx},${ty}`;
+  if (!cache.heights.has(key)) return null;
+
+  const h = cache.heights.get(key);
+  const heights = new Array(GRID * GRID);
+
+  for (let j = 0; j < GRID; j++) {
+    for (let i = 0; i < GRID; i++) {
+      const idx = j * GRID + i;
+      const lat = ((2 * Math.atan(Math.exp(my0 + (my1 - my0) * (j / (GRID - 1)))) - Math.PI / 2) * 180) / Math.PI;
+      const lon = lon0 + (lon1 - lon0) * (i / (GRID - 1));
+      heights[idx] = h[idx];
+    }
+  }
+
+  return heights;
+}
 const tiles = new Set();
 for (let s = 0; s <= L; s += 50) {
   const p = pose(s);
@@ -366,26 +420,70 @@ const tileList = [...tiles].map((t) => t.split(',').map(Number)).sort((a, b) => 
 const bin = Buffer.alloc(tileList.length * GRID * GRID * 2);
 const index = [];
 let off = 0;
+
+// Write raw height cache if not in DESIGN_ONLY mode
+if (!process.env.DESIGN_ONLY) {
+  const rawBin = Buffer.alloc(tileList.length * GRID * GRID * 4);
+  let rawOff = 0;
+  const rawMetaTiles = [];
+
+  for (const [tx, ty] of tileList) {
+    const lat0 = tileLat(ty, Z), lat1 = tileLat(ty + 1, Z), lon0 = tileLon(tx, Z), lon1 = tileLon(tx + 1, Z);
+    const my0 = Math.log(Math.tan(Math.PI / 4 + (lat0 * Math.PI) / 360)), my1 = Math.log(Math.tan(Math.PI / 4 + (lat1 * Math.PI) / 360));
+    const ll = [];
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const lat = ((2 * Math.atan(Math.exp(my0 + (my1 - my0) * (j / (GRID - 1)))) - Math.PI / 2) * 180) / Math.PI;
+      ll.push([lat, lon0 + (lon1 - lon0) * (i / (GRID - 1))]);
+    }
+    const h = await sampleHrdem(ll, 3.5, 20);
+    let usedT = 0;
+    for (let k = 0; k < h.length; k++) {
+      if (!Number.isFinite(h[k])) { h[k] = await sampleTerrarium(...ll[k]); usedT++; }
+      rawBin.writeFloatLE(h[k], rawOff + k * 4);
+    }
+    rawMetaTiles.push(`${tx},${ty}`);
+    rawOff += GRID * GRID * 4;
+    process.stdout.write(`\rterrain ${index.length}/${tileList.length}`);
+  }
+
+  fs.writeFileSync(RAW_CACHE_PATH, rawBin);
+  fs.writeFileSync(RAW_META_PATH, JSON.stringify({ tiles: rawMetaTiles, grid: GRID, format: 'Float32 LE' }));
+  console.log();
+} else {
+  console.log('terrain: design-only from cache');
+}
+
+// Carve terrain from either source
 for (const [tx, ty] of tileList) {
   const lat0 = tileLat(ty, Z), lat1 = tileLat(ty + 1, Z), lon0 = tileLon(tx, Z), lon1 = tileLon(tx + 1, Z);
   const my0 = Math.log(Math.tan(Math.PI / 4 + (lat0 * Math.PI) / 360)), my1 = Math.log(Math.tan(Math.PI / 4 + (lat1 * Math.PI) / 360));
-  const ll = [];
-  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
-    const lat = ((2 * Math.atan(Math.exp(my0 + (my1 - my0) * (j / (GRID - 1)))) - Math.PI / 2) * 180) / Math.PI;
-    ll.push([lat, lon0 + (lon1 - lon0) * (i / (GRID - 1))]);
+
+  let h;
+  if (process.env.DESIGN_ONLY) {
+    h = await sampleRawCache(tx, ty, lat0, lat1, lon0, lon1);
+    if (!h) throw new Error(`Failed to load cached terrain for tile ${tx},${ty}`);
+  } else {
+    const ll = [];
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const lat = ((2 * Math.atan(Math.exp(my0 + (my1 - my0) * (j / (GRID - 1)))) - Math.PI / 2) * 180) / Math.PI;
+      ll.push([lat, lon0 + (lon1 - lon0) * (i / (GRID - 1))]);
+    }
+    h = await sampleHrdem(ll, 3.5, 20);
+    let usedT = 0;
+    for (let k = 0; k < h.length; k++) {
+      if (!Number.isFinite(h[k])) { h[k] = await sampleTerrarium(...ll[k]); usedT++; }
+    }
   }
-  const h = await sampleHrdem(ll, 3.5, 20);
+
   let usedT = 0;
   for (let k = 0; k < h.length; k++) {
-    if (!Number.isFinite(h[k])) { h[k] = await sampleTerrarium(...ll[k]); usedT++; }
-    const [x, z] = toLocal(...ll[k]);
+    const [x, z] = toLocal(tileLat(ty + (k % GRID) / (GRID - 1), Z), tileLon(tx + Math.floor(k / GRID), Z));
     bin.writeInt16LE(Math.round(carve(h[k], x, z) * 10), off + k * 2);
+    if (!Number.isFinite(h[k])) usedT++;
   }
   index.push({ z: Z, x: tx, y: ty, offset: off, source: usedT ? `hrdem+terrarium(${usedT} vertices)` : 'hrdem' });
   off += GRID * GRID * 2;
-  process.stdout.write(`\rterrain ${index.length}/${tileList.length}`);
 }
-console.log();
 fs.writeFileSync(path.join(root, 'public/data/terrain/terrain.bin'), bin);
 fs.writeFileSync(path.join(root, 'public/data/terrain/index.json'), JSON.stringify({
   source: profile.source.ground,
