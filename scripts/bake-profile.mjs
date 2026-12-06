@@ -63,7 +63,8 @@ const clsAt = (s) => (ranges.find((r) => s >= r.s0 - 0.5 && s <= r.s1 + 0.5) ?? 
 
 const st = Object.fromEntries(line.stations.map((x) => [x.name, x]));
 const wst = Object.fromEntries(wiki.map((x) => [x.name, x]));
-const pE = (n) => st[n].platformEndM ?? st[n].chainageM, pS = (n) => st[n].platformStartM ?? st[n].chainageM;
+const pE = (n) => st[n].platformEndM ?? st[n].chainageM;
+const pS = (n) => st[n].platformStartM ?? st[n].chainageM;
 const inStation = (s, pad = 40) => line.stations.find((x) => s >= (x.platformStartM ?? x.chainageM) - pad && s <= (x.platformEndM ?? x.chainageM) + pad);
 
 // Construction method per sample (see docs/sources.md).
@@ -103,7 +104,6 @@ const railDepth = (c, s) => (s >= pS('Lawrence') - 40 && s <= pE('Lawrence') + 4
   'box (Yonge 1954)': STRUCTURE.yonge1954BoxRailDepth.value,
   'box': STRUCTURE.otherBoxRailDepth.value,
 }[c] ?? 0);
-const PLATFORM_MAX_GRADE = 0.003; // documented: TTC design criteria ±0.3% through stations (VNSL 2007 Response to Conditions of Approval, design-criteria table)
 
 // ---------- Ground along the track ----------
 const cachePath = path.join(root, 'scripts/raw/hrdem-track-5m.json');
@@ -181,6 +181,7 @@ for (let i = 1; i < N; i++) if (isTun(i) !== isTun(i - 1)) {
 for (const p of portals) if (p.s > pE('Bloor-Yonge') && p.s < pS('Rosedale')) p.name = 'Ellis Portal'; // Transit Toronto: north of Church/Davenport
 const pins = new Map(portals.map((p) => [p.i, p.rail]));
 const platforms = line.stations.map((x) => [Math.max(0, Math.floor(pS(x.name) / DS)), Math.min(N - 1, Math.ceil(pE(x.name) / DS))]);
+const PLATFORM_MAX_GRADE = 0.003; // documented: TTC design criteria ±0.3% through stations (VNSL 2007 Response to Conditions of Approval, design-criteria table)
 const flatten = (h) => { for (const [a, b] of platforms) {
   // Fit a straight line to the platform segment, clamp slope to ±PLATFORM_MAX_GRADE
   const n = b - a + 1;
