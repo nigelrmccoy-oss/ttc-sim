@@ -22,7 +22,7 @@ const assert = (name, cond, detail = '') => {
 };
 
 const port = await freePort();
-const server = spawn(path.join(root, 'node_modules/.bin/vite'), ['preview', '--port', String(port), '--strictPort', '--host', '127.0.0.1'],
+const server = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(port), '--strictPort', '--host', '127.0.0.1'],
   { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 const serverLog = fs.createWriteStream(path.join(root, 'logs/smoke-server.log'));
 server.stdout.pipe(serverLog); server.stderr.pipe(serverLog);
