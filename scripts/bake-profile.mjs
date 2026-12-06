@@ -103,6 +103,7 @@ const railDepth = (c, s) => (s >= pS('Lawrence') - 40 && s <= pE('Lawrence') + 4
   'box (Yonge 1954)': STRUCTURE.yonge1954BoxRailDepth.value,
   'box': STRUCTURE.otherBoxRailDepth.value,
 }[c] ?? 0);
+const PLATFORM_MAX_GRADE = 0.003; // documented: TTC design criteria ±0.3% through stations (VNSL 2007 Response to Conditions of Approval, design-criteria table)
 
 // ---------- Ground along the track ----------
 const cachePath = path.join(root, 'scripts/raw/hrdem-track-5m.json');
@@ -180,7 +181,28 @@ for (let i = 1; i < N; i++) if (isTun(i) !== isTun(i - 1)) {
 for (const p of portals) if (p.s > pE('Bloor-Yonge') && p.s < pS('Rosedale')) p.name = 'Ellis Portal'; // Transit Toronto: north of Church/Davenport
 const pins = new Map(portals.map((p) => [p.i, p.rail]));
 const platforms = line.stations.map((x) => [Math.max(0, Math.floor(pS(x.name) / DS)), Math.min(N - 1, Math.ceil(pE(x.name) / DS))]);
-const flatten = (h) => { for (const [a, b] of platforms) { let m = 0; for (let k = a; k <= b; k++) m += h[k]; m /= b - a + 1; for (let k = a; k <= b; k++) h[k] = m; } };
+const flatten = (h) => { for (const [a, b] of platforms) {
+  // Fit a straight line to the platform segment, clamp slope to ±PLATFORM_MAX_GRADE
+  const n = b - a + 1;
+  let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+  for (let k = a; k <= b; k++) {
+    const x = k - a, y = h[k];
+    sumX += x; sumY += y; sumXY += x * y; sumX2 += x * x;
+  }
+  const denom = n * sumX2 - sumX * sumX;
+  if (denom === 0) {
+    // All points same x (shouldn't happen), use average
+    const m = sumY / n;
+    for (let k = a; k <= b; k++) h[k] = m;
+  } else {
+    const slope = (n * sumXY - sumX * sumY) / denom;
+    const clampedSlope = Math.max(-PLATFORM_MAX_GRADE, Math.min(PLATFORM_MAX_GRADE, slope));
+    const intercept = (sumY - clampedSlope * sumX) / n;
+    for (let k = a; k <= b; k++) {
+      h[k] = intercept + clampedSlope * (k - a);
+    }
+  }
+}};
 const limit = (h) => {
   for (let i = 1; i < N; i++) h[i] = Math.max(h[i - 1] - G * DS, Math.min(h[i - 1] + G * DS, h[i]));
   for (let i = N - 2; i >= 0; i--) h[i] = Math.max(h[i + 1] - G * DS, Math.min(h[i + 1] + G * DS, h[i]));
