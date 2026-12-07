@@ -87,6 +87,8 @@ export class TrainPhysics {
   emergency = false;
   /** Current grade under the train (rise/run), set by the game each step. */
   grade = 0;
+  /** Scale factor for traction force (0..1), set by line voltage. */
+  powerScale = 1;
 
   constructor(startChainage = 0) {
     this.state = { s: startChainage, v: 0, aCmd: 0, aNet: 0 };
@@ -98,7 +100,7 @@ export class TrainPhysics {
     const j = (this.emergency ? EMERGENCY_JERK_LIMIT : JERK_LIMIT) * dt;
     st.aCmd += Math.max(-j, Math.min(j, target - st.aCmd));
     // Traction must also respect the power curve immediately (it can drop as speed rises).
-    if (st.aCmd > 0) st.aCmd = Math.min(st.aCmd, tractionLimit(st.v));
+    if (st.aCmd > 0) st.aCmd = Math.min(st.aCmd, tractionLimit(st.v) * this.powerScale);
     let a = st.aCmd - resistance(st.v) + gradeAccel(this.grade);
     let v = st.v + a * dt;
     if (v <= 0) {
