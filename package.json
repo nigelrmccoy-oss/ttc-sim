@@ -21,7 +21,8 @@
     "check:py": "python3 -m py_compile scripts/blender/tr_car.py",
     "test:physics": "node scripts/physics-test.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
-    "test": "npm run check:py && npm run test:data && npm run test:physics && npm run build && npm run test:smoke"
+    "test:power": "node scripts/power-test.mjs",
+    "test": "npm run check:py && npm run test:data && npm run test:physics && npm run test:power && npm run build && npm run test:smoke"
   },
   "dependencies": {
     "3d-tiles-renderer": "^0.5.4",
