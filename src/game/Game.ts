@@ -7,6 +7,7 @@ import { Terrain } from './Terrain';
 import { Track, type LineData, type ProfileData, type StationInfo } from './Track';
 import { Train } from './Train';
 import { buildWorld, layoutStations, type StationLayout, type WorldStats } from './World';
+import { Atc, type AtcState } from './Atc';
 
 const FIXED_DT = 1 / 120;
 /** ESTIMATE: tolerance for a "good" platform stop, metres either side of the stop mark. */
@@ -25,6 +26,7 @@ export interface GameData {
   terrain: { index: ConstructorParameters<typeof Terrain>[0]; bin: ArrayBuffer } | null;
   imagery: ConstructorParameters<typeof Terrain>[2];
   corridor: CorridorData | null;
+  speed?: { sections: { s0: number; s1: number; limitKmh: number }[] } | null;
 }
 
 export interface SimDebug {
@@ -45,6 +47,7 @@ export interface SimDebug {
   trainModel: 'glb' | 'boxes';
   world?: WorldStats;
   scenery?: SceneryStats;
+  atc?: AtcState;
 }
 
 export class Game {
@@ -68,6 +71,7 @@ export class Game {
   private fpsN = 0;
   private imageryT = 0;
   readonly debug: SimDebug;
+  private atc: Atc | null = null;
 
   constructor(container: HTMLElement, data: GameData) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -84,6 +88,10 @@ export class Game {
     const first = data.line.stations[0];
     const start = Math.max(CONSIST_LENGTH_M + 2, first?.platformEndM ?? first?.chainageM ?? 0);
     this.physics = new TrainPhysics(start);
+
+    if (data.speed?.sections) {
+      this.atc = new Atc(data.speed.sections);
+    }
 
     // Sky, sun and fog.
     const sky = new Sky();
@@ -176,6 +184,15 @@ export class Game {
       this.physics.step(FIXED_DT);
       this.acc -= FIXED_DT;
     }
+    // ATC update
+    if (this.atc) {
+      const atcState = this.atc.update(this.physics.state.s, kmh(this.physics.state.v));
+      if (atcState.penalty) {
+        this.physics.emergency = true;
+      } else {
+        this.atc.releasePenalty();
+      }
+    }
     const st = this.physics.state;
     if (st.s >= this.track.length) { st.s = this.track.length; st.v = 0; st.aCmd = 0; }
 
@@ -195,6 +212,7 @@ export class Game {
       gradePct: this.track.gradeAt(st.s) * 100, railElevM: this.track.railAt(st.s), section: this.track.constructionAt(st.s),
       drawCalls: info.calls, triangles: info.triangles, hiResTiles: this.terrain?.hiResLoaded ?? 0,
       trainModel: this.train.model,
+      atc: this.atc ? this.atc.update(this.physics.state.s, kmh(this.physics.state.v)) : undefined,
     });
   }
 
@@ -242,6 +260,16 @@ export class Game {
     const ns = this.nextStation(st.s);
     let stationTxt = 'End of line';
     let d = Infinity;
+    let atcTxt = '';
+    if (this.atc) {
+      const atcState = this.atc.update(st.s, v);
+      if (atcState.targetKmh > 0) {
+        const dist = atcState.targetS - st.s;
+        atcTxt = `ATC ${atcState.limitKmh} → ${atcState.targetKmh} in ${dist.toFixed(0)} m`;
+      } else {
+        atcTxt = `ATC ${atcState.limitKmh}`;
+      }
+    }
     if (ns) {
       d = ns.s1 - st.s;
       stationTxt = `Next: ${ns.st.name}  ${d >= 0 ? d.toFixed(0) + ' m' : 'overrun ' + (-d).toFixed(1) + ' m'}`;
@@ -251,6 +279,7 @@ export class Game {
     const gradeTxt = `Grade ${g >= 0 ? '+' : ''}${(g * 100).toFixed(1)}% (${(g * 1000).toFixed(0)}‰) ${g > 0.002 ? '▲' : g < -0.002 ? '▼' : '—'}`;
     lines.textContent = [
       `Limit ${LINE_SPEED_KMH} km/h (estimate)`,
+      atcTxt,
       `Controller: ${leverTxt}`,
       `Accel ${st.aNet.toFixed(2)} m/s²`,
       gradeTxt,
@@ -273,6 +302,12 @@ export class Game {
         ].filter(Boolean).join('\n');
         panel.style.display = 'block';
       } else panel.style.display = 'none';
+    }
+
+    // ATC warning/penalty indicators
+    if (this.atc) {
+      const atcState = this.atc.update(st.s, v);
+      spd.className = atcState.penalty ? 'bad' : atcState.warn ? 'warn' : '';
     }
   }
 }
