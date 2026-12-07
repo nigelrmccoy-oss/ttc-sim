@@ -13,9 +13,10 @@ async function json<T>(url: string, required = true): Promise<T | null> {
 async function boot(): Promise<void> {
   const line = (await json<LineData>('./data/line1.json'))!;
   setOrigin(line.origin.lat, line.origin.lon);
-  const [profile, stations, tIndex, tBin, imagery, corridor] = await Promise.all([
+  const [profile, stations, speed, tIndex, tBin, imagery, corridor] = await Promise.all([
     json<GameData['profile']>('./data/line1_profile.json', false),
     json<{ stations: GameData['stations'] }>('./data/line1_stations.json', false),
+    json<{ sections: { s0: number; s1: number; limitKmh: number }[] }>('./data/line1_speed.json', false),
     json<NonNullable<GameData['terrain']>['index']>('./data/terrain/index.json', false),
     fetch('./data/terrain/terrain.bin').then((r) => (r.ok ? r.arrayBuffer() : null)),
     json<GameData['imagery']>('./imagery/index.json', false).catch(() => null), // optional: baked locally, not in git
@@ -23,6 +24,7 @@ async function boot(): Promise<void> {
   ]);
   const data: GameData = {
     line, profile, stations: stations?.stations ?? [],
+    speed: speed?.sections ? { sections: speed.sections } : null,
     terrain: tIndex && tBin ? { index: tIndex, bin: tBin } : null,
     imagery, corridor,
   };
