@@ -4,7 +4,7 @@
  * the render loop is running, the frame is not blank, and holding W moves the train.
  * Screenshot goes to logs/smoke.png. Requires `npm run build` first.
  */
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,10 +23,19 @@ const assert = (name, cond, detail = '') => {
 
 const port = await freePort();
 const server = spawn(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(port), '--strictPort', '--host', '127.0.0.1'],
-  { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
 const serverLog = fs.createWriteStream(path.join(root, 'logs/smoke-server.log'));
 server.stdout.pipe(serverLog); server.stderr.pipe(serverLog);
-const killServer = () => { try { process.kill(-server.pid, 'SIGTERM'); } catch {} };
+// Windows has no process groups: process.kill(-pid) left every vite preview running. Kill the tree with taskkill there.
+let serverKilled = false;
+const killServer = () => {
+  if (serverKilled || !server.pid) return;
+  serverKilled = true;
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/T', '/F', '/PID', String(server.pid)], { stdio: 'ignore' });
+    else process.kill(-server.pid, 'SIGTERM');
+  } catch {}
+};
 process.on('exit', killServer);
 
 let browser;
