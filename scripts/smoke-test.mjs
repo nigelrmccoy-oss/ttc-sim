@@ -106,6 +106,7 @@ try {
   const hud = await page.textContent('#hud');
   assert('HUD shows speed and next station', /km\/h/.test(hud) && /Next:|Stopped at/.test(hud));
   assert('no console errors', errors.length === 0, errors.slice(0, 5).join(' | '));
+  assert('ATC state exposed', !final.atc || (typeof final.atc.limitKmh === 'number' && typeof final.atc.targetKmh === 'number' && typeof final.atc.ceilingKmh === 'number'));
 } catch (e) {
   failed++;
   console.error('  FAIL  smoke test crashed —', e?.message ?? e);
