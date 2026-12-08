@@ -114,7 +114,7 @@ export class Game {
     this.scene.add(this.headlight, this.headlight.target);
 
     let world: WorldStats | undefined, scenery: SceneryStats | undefined;
-    world = buildWorld(this.scene, this.track, this.layouts);
+    world = buildWorld(this.scene, this.track, this.layouts, data.speed?.sections);
     if (data.terrain) {
       this.terrain = new Terrain(data.terrain.index, data.terrain.bin, data.imagery, this.renderer.capabilities.getMaxAnisotropy());
       this.scene.add(this.terrain.group);
