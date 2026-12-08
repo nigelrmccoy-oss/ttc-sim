@@ -163,9 +163,42 @@ function signCanvas(text: string): THREE.CanvasTexture {
   return t;
 }
 
-export interface WorldStats { chunks: number; tunnelM: number; boredM: number; viaductM: number; portals: number }
+function speedBoardCanvas(limit: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 640;
+  const g = c.getContext('2d')!;
 
-export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLayout[]): WorldStats {
+  // White background
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, c.width, c.height);
+
+  // Black border
+  g.fillStyle = '#000000';
+  g.fillRect(0, 0, c.width, 20);
+  g.fillRect(0, c.height - 20, c.width, 20);
+  g.fillRect(0, 0, 20, c.height);
+  g.fillRect(c.width - 20, 0, 20, c.height);
+
+  // Black numerals
+  g.fillStyle = '#000000';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'bold 120px system-ui, sans-serif';
+
+  const text = limit.toString();
+  const textWidth = g.measureText(text).width;
+  const scale = Math.min(1, 450 / textWidth);
+  g.font = `bold ${Math.floor(120 * scale)}px system-ui, sans-serif`;
+  g.fillText(text, c.width / 2, c.height / 2);
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export interface WorldStats { chunks: number; tunnelM: number; boredM: number; viaductM: number; portals: number; speedBoards: number }
+
+export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLayout[], speed?: {s0: number; s1: number; limitKmh: number}[]): WorldStats {
   const L = track.length;
   const CHUNK_M = 500; // per-chunk meshes so frustum culling can skip off-screen line
   const mats = {
@@ -194,7 +227,7 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
   const railXS = (c: number, side: number): XS[] => boxXS(Math.min(c + side * half, c + side * (half + 0.07)), Math.max(c + side * half, c + side * (half + 0.07)), -0.15, 0);
   const sleeper = new THREE.BoxGeometry(2.6, 0.17, 0.24);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-  const stats: WorldStats = { chunks: 0, tunnelM: 0, boredM: 0, viaductM: 0, portals: 0 };
+  const stats: WorldStats = { chunks: 0, tunnelM: 0, boredM: 0, viaductM: 0, portals: 0, speedBoards: 0 };
 
   // Runs of equal "kind" inside [a,b), sampled every 5 m.
   const runs = (a: number, b: number, kindAt: (s: number) => string) => {
@@ -345,5 +378,54 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
       }
     }
   }
+
+  // Speed boards: 30 m before each lower limit and where limits rise
+  if (speed) {
+    const boardMat = new THREE.MeshBasicMaterial({ side: THREE.FrontSide });
+    const boardGeo = new THREE.PlaneGeometry(0.6, 0.8);
+    const textureCache = new Map<number, THREE.CanvasTexture>();
+
+    // Helper to get or create texture for a limit
+    const getTexture = (limit: number): THREE.CanvasTexture => {
+      if (!textureCache.has(limit)) {
+        textureCache.set(limit, speedBoardCanvas(limit));
+      }
+      return textureCache.get(limit)!;
+    };
+
+    // Add boards for each speed section
+    for (const section of speed) {
+      // Board 30 m before the section starts (warning of lower limit)
+      const warningS = Math.max(0, section.s0 - 30);
+      const p1 = track.poseAt(warningS);
+      const kind1 = kindOf(warningS);
+      const lat1 = kind1 === 'box' ? BOX_HALF_CLEAR_M - 0.1 : (kind1 === 'bored' ? 2.2 : 1.6);
+      const y1 = p1.y + 2.5; // Cab window height
+
+      const board1 = new THREE.Mesh(boardGeo, new THREE.MeshBasicMaterial({ map: getTexture(section.limitKmh) }));
+      board1.position.set(p1.x - p1.tz * lat1, y1, p1.z + p1.tx * lat1);
+      board1.rotation.y = Math.atan2(p1.tx, p1.tz) + Math.PI / 2; // Face right of travel
+      scene.add(board1);
+      stats.speedBoards++;
+
+      // Board at the end of the section (limit ends)
+      const endS = section.s1;
+      const p2 = track.poseAt(endS);
+      const kind2 = kindOf(endS);
+      const lat2 = kind2 === 'box' ? BOX_HALF_CLEAR_M - 0.1 : (kind2 === 'bored' ? 2.2 : 1.6);
+      const y2 = p2.y + 2.5;
+
+      // Find the next limit after this section
+      const nextSection = speed.find(s => s.s0 > endS);
+      const nextLimit = nextSection?.limitKmh ?? 80; // Default to line speed
+
+      const board2 = new THREE.Mesh(boardGeo, new THREE.MeshBasicMaterial({ map: getTexture(nextLimit) }));
+      board2.position.set(p2.x - p2.tz * lat2, y2, p2.z + p2.tx * lat2);
+      board2.rotation.y = Math.atan2(p2.tx, p2.tz) + Math.PI / 2;
+      scene.add(board2);
+      stats.speedBoards++;
+    }
+  }
+
   return stats;
 }
