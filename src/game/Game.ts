@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { Input } from './Input';
-import { CONSIST_LENGTH_M, LINE_SPEED_KMH, TrainPhysics, kmh } from './Physics';
+import { CONSIST_LENGTH_M, LINE_SPEED_KMH, TrainPhysics, kmh, tractionLimit } from './Physics';
 import { buildScenery, type CorridorData, type SceneryStats } from './Scenery';
 import { Terrain } from './Terrain';
 import { Track, type LineData, type ProfileData, type StationInfo } from './Track';
 import { Train } from './Train';
 import { buildWorld, layoutStations, type StationLayout, type WorldStats } from './World';
 import { Atc, type AtcState } from './Atc';
+import { samplePower, type SubstationSite, type PowerSample } from './TractionPower';
 
 const FIXED_DT = 1 / 120;
 /** ESTIMATE: tolerance for a "good" platform stop, metres either side of the stop mark. */
@@ -27,6 +28,7 @@ export interface GameData {
   imagery: ConstructorParameters<typeof Terrain>[2];
   corridor: CorridorData | null;
   speed?: { sections: { s0: number; s1: number; limitKmh: number }[] } | null;
+  substations?: SubstationSite[] | null;
 }
 
 export interface SimDebug {
@@ -48,6 +50,7 @@ export interface SimDebug {
   world?: WorldStats;
   scenery?: SceneryStats;
   atc?: AtcState;
+  power?: PowerSample;
 }
 
 export class Game {
@@ -72,6 +75,7 @@ export class Game {
   private imageryT = 0;
   readonly debug: SimDebug;
   private atc: Atc | null = null;
+  private substations: SubstationSite[] | null = null;
 
   constructor(container: HTMLElement, data: GameData) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -92,6 +96,8 @@ export class Game {
     if (data.speed?.sections) {
       this.atc = new Atc(data.speed.sections);
     }
+
+    this.substations = data.substations || null;
 
     // Sky, sun and fog.
     const sky = new Sky();
@@ -181,6 +187,23 @@ export class Game {
     while (this.acc >= FIXED_DT) {
       // Grade under the middle of the consist (ESTIMATE: single-point mass model).
       this.physics.grade = this.track.gradeAt(this.physics.state.s - CONSIST_LENGTH_M / 2);
+
+      // Compute traction power for voltage sag calculation
+      const st = this.physics.state;
+      const tractionForce = Math.max(0, this.physics.lever) * tractionLimit(st.v);
+      const tractionW = tractionForce * st.v;
+
+      // Sample power to get voltage and traction scale
+      if (this.substations) {
+        const powerSample = samplePower({
+          s: st.s - CONSIST_LENGTH_M / 2, // Middle of consist
+          tractionW: tractionW,
+          sites: this.substations
+        });
+        this.physics.powerScale = powerSample.tractionScale;
+        this.debug.power = powerSample;
+      }
+
       this.physics.step(FIXED_DT);
       this.acc -= FIXED_DT;
     }
@@ -277,6 +300,9 @@ export class Game {
     }
     const g = this.track.gradeAt(st.s);
     const gradeTxt = `Grade ${g >= 0 ? '+' : ''}${(g * 100).toFixed(1)}% (${(g * 1000).toFixed(0)}‰) ${g > 0.002 ? '▲' : g < -0.002 ? '▼' : '—'}`;
+    const powerTxt = this.debug.power
+      ? `${this.debug.power.volts.toFixed(0)} V · ${this.debug.power.amps.toFixed(1)} kA · ${this.debug.power.band} ${this.debug.power.regenShare ? `regen ${(this.debug.power.regenShare * 100).toFixed(0)}%` : ''}`
+      : 'Power: not available';
     lines.textContent = [
       `Limit ${LINE_SPEED_KMH} km/h (estimate)`,
       atcTxt,
@@ -284,6 +310,7 @@ export class Game {
       `Accel ${st.aNet.toFixed(2)} m/s²`,
       gradeTxt,
       `${this.track.constructionAt(st.s)} · rail ${this.track.railAt(st.s).toFixed(1)} m`,
+      powerTxt,
       stationTxt,
       `Chainage ${(st.s / 1000).toFixed(3)} / ${(this.track.length / 1000).toFixed(2)} km`,
     ].join('\n');
