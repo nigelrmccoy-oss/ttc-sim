@@ -44,6 +44,13 @@ track spacing, portal cover, Rosedale cut depth, vertical-curve radius, tunnel-d
 short-tunnel ("covered way") threshold, building heights without OSM tags, tree sizes, road widths.
 Each one is labelled `ESTIMATE` where it is defined.
 
+## Toronto Rocket (TR) vehicle parameters
+
+| Parameter | Value | Source |
+|---|---|---|
+| Line speed | 80 km/h | TTC, [Line 1 Capacity Assessment Report](https://www.ttc.ca/About_the_TTC/Reports_and_Publications/Line_1_Capacity_Assessment_Report) (2020), §3.2 |
+| Maximum speed | 88 km/h | TTC, [Line 1 Capacity Assessment Report](https://www.ttc.ca/About_the_TTC/Reports_and_Publications/Line_1_Capacity_Assessment_Report) (2020), §3.2 |
+
 ## Found, not yet used (next round)
 
 - TTC board / staff reports on ttc.ca (e.g. Line 1 capacity and ATC reports) – not yet searched for profile drawings.
