@@ -153,6 +153,32 @@ function brakeFrom(kmhStart, setup) {
   assert('terrain heights plausible for Toronto (40-300 m)', lo > 40 && hi < 300, `${lo.toFixed(1)}..${hi.toFixed(1)} m`);
 }
 
+// ---------- Tunnel types ----------
+{
+  const data = JSON.parse(await readFile(path.join(root, 'public/data/line1.json'), 'utf8'));
+  const prof = JSON.parse(await readFile(path.join(root, 'public/data/line1_profile.json'), 'utf8'));
+  const tr = new T.Track(data.track, prof);
+  const N = prof.rail.length, ds = prof.stepM;
+  const idx = (s) => Math.round(s / ds);
+
+  // Find Lawrence station chainage
+  const lawrence = data.stations.find((st) => st.name === 'Lawrence');
+  if (lawrence) {
+    const lawrenceS = (lawrence.platformStartM + lawrence.platformEndM) / 2;
+    const i = idx(lawrenceS);
+    assert('Lawrence rail is about 18.3 m below ground', Math.abs(prof.ground[i] - prof.rail[i] - 18.3) < 1.5, `depth ${(prof.ground[i] - prof.rail[i]).toFixed(2)} m`);
+  }
+
+  // Check tunnel construction types at specific chainages
+  assert('Casa Loma section is a tunnel bore', prof.construction[idx(17800)].startsWith('bored'));
+  assert('North Yonge between stations is bored', prof.construction[idx(31500)] === 'bored (North Yonge)' && prof.construction[idx(35300)] === 'bored (North Yonge)');
+  assert('Hoggs Hollow and Sheppard-Finch are boxes', prof.construction[idx(34600)].startsWith('box') && prof.construction[idx(37800)].startsWith('box'));
+
+  // Check structure documentation
+  const struct = JSON.parse(await readFile(path.join(root, 'data/structure_depths.json'), 'utf8'));
+  assert('North Yonge bore diameter documented', struct.entries.northYongeBoreDiameter.value === 4.9 && struct.entries.northYongeBoreDiameter.status === 'documented');
+}
+
 // ---------- Station data ----------
 {
   const data = JSON.parse(await readFile(path.join(root, 'public/data/line1.json'), 'utf8'));
