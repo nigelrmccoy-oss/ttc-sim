@@ -86,7 +86,13 @@ export class Train {
       m.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       for (const c of [...car.children]) {
         car.remove(c);
-        (c as THREE.Mesh).geometry?.dispose();
+        const mesh = c as THREE.Mesh;
+        mesh.geometry?.dispose();
+        if (Array.isArray(mesh.material)) {
+          mesh.material.forEach(mat => mat.dispose());
+        } else if (mesh.material) {
+          mesh.material.dispose();
+        }
       }
       car.add(m);
     });
