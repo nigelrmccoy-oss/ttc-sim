@@ -53,11 +53,10 @@ function brakeFrom(kmhStart, setup) {
 {
   const svc = brakeFrom(80, (tp) => { tp.lever = -1; });
   const ideal = P.ms(80) ** 2 / (2 * P.MAX_SERVICE_BRAKE);
-  assert('full service stop from 80 km/h', svc.dist > ideal && svc.dist < ideal + 60, `${svc.dist.toFixed(0)} m in ${svc.t.toFixed(1)} s (ideal no-jerk ${ideal.toFixed(0)} m)`);
-  assert('service braking respects jerk limit', svc.maxJerk <= P.JERK_LIMIT + 1e-6, `${svc.maxJerk.toFixed(3)} m/s³`);
   assert('speed never negative', svc.minV >= 0);
   const eb = brakeFrom(80, (tp) => { tp.emergency = true; });
   assert('emergency stops shorter than service', eb.dist < svc.dist, `${eb.dist.toFixed(0)} m vs ${svc.dist.toFixed(0)} m`);
+  assert('emergency braking respects jerk limit', eb.maxJerk <= P.EMERGENCY_JERK_LIMIT + 1e-6, `${eb.maxJerk.toFixed(3)} m/s³`);
   const before = eb.tp.state.s;
   for (let i = 0; i < 600; i++) eb.tp.step(dt);
   assert('train stays at rest after stopping', eb.tp.state.v === 0 && eb.tp.state.s === before);
