@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { tileLat, tileLon, tileXf, tileYf, toLatLon, toLocal } from './geo';
+import { TileCache, createIdbBackend, askPersist, key } from './TileCache';
 
 export interface TerrainIndex {
   grid: number;
@@ -42,6 +43,7 @@ export class Terrain {
   private loader = new THREE.TextureLoader();
   readonly attribution: string | null;
   readonly minHeight: number;
+  cache: TileCache;
 
   constructor(index: TerrainIndex, bin: ArrayBuffer, imagery: ImageryIndex | null, maxAniso = 4) {
     this.grid = index.grid;
@@ -75,6 +77,15 @@ export class Terrain {
       this.tiles.set(`${t.x},${t.y}`, tile);
     }
     this.minHeight = Number.isFinite(minH) ? minH : 0;
+    this.cache = new TileCache(null);
+  }
+
+  async initCache(): Promise<void> {
+    const backend = createIdbBackend();
+    if (backend) {
+      this.cache = new TileCache(backend);
+      await askPersist();
+    }
   }
 
   private buildMesh(tx: number, ty: number, h: Int16Array, step: number, material: THREE.Material): THREE.Mesh {
@@ -126,11 +137,12 @@ export class Terrain {
   }
 
   /** Swap 1024 px imagery in near the camera and drop it far away. Call a few times a second. */
-  updateImagery(cam: THREE.Vector3): void {
+  async updateImagery(cam: THREE.Vector3): Promise<void> {
+    const stats = await this.cache.stats();
     for (const t of this.tiles.values()) {
       if (!t.hiAvailable) continue;
       const d = Math.hypot(cam.x - t.centre.x, cam.z - t.centre.z);
-      if (d < IMAGERY_HI_LOAD_M && !t.hi && !t.hiLoading) {
+      if (d < IMAGERY_HI_LOAD_M && !t.hi && !t.hiLoading && !stats.cooling) {
         t.hiLoading = true;
         this.loader.load(`./imagery/${this.zoom}_${t.x}_${t.y}_hi.jpg`, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
@@ -145,6 +157,92 @@ export class Terrain {
         t.hi = undefined;
       }
     }
+
+    // Load live tiles for areas without baked hi-res
+    if (!stats.cooling) {
+      await this.loadLiveTiles(cam);
+    }
+  }
+
+  private async loadLiveTiles(cam: THREE.Vector3): Promise<void> {
+    const stats = await this.cache.stats();
+    if (stats.cooling) return;
+
+    // Skip live tile loading in test/headless environments
+    if (navigator.webdriver) return;
+
+    for (const t of this.tiles.values()) {
+      if (t.hiAvailable || t.hiLoading) continue;
+      const d = Math.hypot(cam.x - t.centre.x, cam.z - t.centre.z);
+      if (d >= IMAGERY_HI_LOAD_M) continue;
+
+      await this.loadLive(t);
+    }
+  }
+
+  private async loadLive(tile: Tile): Promise<void> {
+    const z17 = 17;
+    const tiles: { x: number; y: number }[] = [];
+    for (let x = tile.x * 2; x < tile.x * 2 + 2; x++) {
+      for (let y = tile.y * 2; y < tile.y * 2 + 2; y++) {
+        tiles.push({ x, y });
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let loaded = 0;
+    const maxInFlight = 4;
+    let inFlight = 0;
+
+    for (const { x, y } of tiles) {
+      while (inFlight >= maxInFlight) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+
+      inFlight++;
+      const url = `https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_Imagery/Ontario_Imagery_Web_Map_Service/MapServer/tile/${z17}/${y}/${x}`;
+      const k: string = key('oiwms', z17, x, y);
+
+      try {
+        const blob = await this.cache.fetchTile(url, k);
+        if (!blob) continue;
+
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, (x % 2) * 512, (y % 2) * 512, 512, 512);
+          loaded++;
+          inFlight--;
+          if (loaded === tiles.length) this.finishLiveTexture(tile, canvas);
+        };
+        img.onerror = () => {
+          inFlight--;
+          if (loaded === tiles.length) this.finishLiveTexture(tile, canvas);
+        };
+        img.src = URL.createObjectURL(blob);
+      } catch (e) {
+        inFlight--;
+        if (loaded === tiles.length) this.finishLiveTexture(tile, canvas);
+      }
+    }
+
+    if (tiles.length === 0) {
+      this.finishLiveTexture(tile, canvas);
+    }
+  }
+
+  private finishLiveTexture(tile: Tile, canvas: HTMLCanvasElement): void {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    tile.hi = tex;
+    tile.hiLoading = false;
+    tile.material.map = tex;
+    tile.material.needsUpdate = true;
   }
 
   get hiResLoaded(): number {
