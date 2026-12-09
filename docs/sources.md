@@ -14,6 +14,7 @@ and in the data files (`public/data/line1_profile.json` → `structure.*.basis`)
 | Fallback elevation | AWS Terrain Tiles (Terrarium), `s3.amazonaws.com/elevation-tiles-prod` | see Mapzen/AWS terrain tiles attribution | only where HRDEM is nodata (none on this line) |
 | Orthoimagery | [Ontario Imagery Web Map Service](https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_Imagery/Ontario_Imagery_Web_Map_Service/MapServer) (Toronto: South Central Ontario Orthophotography Project 2023) | Open Government Licence – Ontario ([catalogue](https://data.ontario.ca/dataset/open-ontario-imagery)) | `public/imagery/` (baked locally, **not committed**; run `npm run bake:imagery`) |
 | Station facts (coordinates, opening date, platform type, structure, levels, neighbourhood) | English Wikipedia, offline zim `wikipedia_en_all_maxi_2026-08` served by kiwix-serve; per-station article titles in `public/data/line1_stations.json` | CC BY-SA 4.0 (short facts only) | `public/data/line1_stations.json`, HUD station panel, platform side |
+| Tunnel structure depths and box dimensions | Derived from HRDEM elevation data and TTC construction reports; smoothed and estimated where no public figure exists | Open Government Licence – Canada (HRDEM), various TTC reports | `public/data/structure_depths.json` |
 
 ## Construction / tunnel facts
 
