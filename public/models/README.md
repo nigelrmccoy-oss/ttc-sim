@@ -19,7 +19,7 @@ blank dark panel.
 | Track gauge | 1495 mm | Documented TTC gauge (4 ft 10 7/8 in) |
 | Windscreen rake, window band, red band heights | see script constants | ESTIMATE: styling from public photos, not a drawing |
 
-Stats from the 2026-11-22 build: tr_cab 1 782 triangles, 97 KB; tr_mid 1 548 triangles,
+Stats from the current build: tr_cab 1 782 triangles, 97 KB; tr_mid 1 548 triangles,
 82 KB. Materials are Principled BSDF / glTF PBR only: stainless (metallic 0.9,
 roughness 0.35), door stainless, red band, dark glass, black rubber, underframe, roof
 grey, plus emissive head and tail lamps.
