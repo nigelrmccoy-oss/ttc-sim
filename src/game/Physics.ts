@@ -10,16 +10,47 @@
  * constant-power curve above base speed. Running resistance uses a Davis-style A + B v + C v^2.
  */
 
-/** ESTIMATE: 6-car consist length, roughly 6 x 23 m cars. */
-export const CONSIST_LENGTH_M = 138;
-export const CAR_COUNT = 6;
+/** Mode-specific defaults for vehicle characteristics. */
+export const MODE_DEFAULTS = {
+  subway: {
+    consistLengthM: 138, // ESTIMATE: Line 1 T1 6-car sets are ~138 m
+    carCount: 6,
+    massKg: 240_000, // ESTIMATE: loaded mass
+    lineSpeedKmh: 80, // Existing Line 1 values
+    vmaxKmh: 88, // ESTIMATE: absolute top speed
+  },
+  lrt: {
+    consistLengthM: 61, // ESTIMATE: Line 5 Flexity Freedom 2-car about 61 m
+    carCount: 2,
+    massKg: 100_000, // ESTIMATE: lighter LRT vehicles
+    lineSpeedKmh: 80, // ESTIMATE: max 80 km/h in tunnel, 60 on surface
+    vmaxKmh: 85, // ESTIMATE: slightly lower than subway
+  },
+  streetcar: {
+    consistLengthM: 30.2, // Wikipedia: Flexity Outlook is 30.2 m
+    carCount: 1,
+    massKg: 45_000, // ESTIMATE: streetcar weight
+    lineSpeedKmh: 70, // ESTIMATE: max 70 km/h, 25 km/h through special work
+    vmaxKmh: 75, // ESTIMATE: slightly lower than subway
+  },
+  bus: {
+    consistLengthM: 12.2, // ESTIMATE: standard bus length
+    carCount: 1,
+    massKg: 18_000, // ESTIMATE: bus weight
+    lineSpeedKmh: 60, // ESTIMATE: max 60 km/h (city streets 50)
+    vmaxKmh: 65, // ESTIMATE: lower top speed for buses
+  },
+} as const;
+
+/** Default to subway mode values to maintain Line 1 behavior. */
+export const CONSIST_LENGTH_M = MODE_DEFAULTS.subway.consistLengthM;
+export const CAR_COUNT = MODE_DEFAULTS.subway.carCount;
 export const CAR_LENGTH_M = CONSIST_LENGTH_M / CAR_COUNT;
-/** ESTIMATE: loaded-ish mass of a 6-car set (kg). */
-export const MASS_KG = 240_000;
+export const MASS_KG = MODE_DEFAULTS.subway.massKg;
 /** ESTIMATE: max line speed used for the sim (km/h). */
-export const LINE_SPEED_KMH = 80;
+export const LINE_SPEED_KMH = MODE_DEFAULTS.subway.lineSpeedKmh;
 /** ESTIMATE: absolute top speed of the vehicle model (km/h). */
-export const VMAX_KMH = 88;
+export const VMAX_KMH = MODE_DEFAULTS.subway.vmaxKmh;
 /** ESTIMATE: initial (low-speed) traction acceleration, m/s^2. */
 export const MAX_TRACTION_ACCEL = 1.1;
 /** ESTIMATE: base speed where traction switches to constant power, m/s (~36 km/h). */
@@ -39,6 +70,16 @@ export const DAVIS_C = 0.00006;
 
 export const kmh = (ms: number) => ms * 3.6;
 export const ms = (kmhValue: number) => kmhValue / 3.6;
+
+/** Get mode-specific constants for a given mode. */
+export function getModeDefaults(mode: keyof typeof MODE_DEFAULTS) {
+  return MODE_DEFAULTS[mode];
+}
+
+/** Get the consist length for a given mode. */
+export function getConsistLength(mode: keyof typeof MODE_DEFAULTS = 'subway'): number {
+  return getModeDefaults(mode).consistLengthM;
+}
 
 /** Standard gravity, m/s^2. */
 export const GRAVITY = 9.81;
@@ -62,9 +103,9 @@ export interface PhysicsState {
 /** ESTIMATE: traction fades linearly to zero over this band below VMAX (speed governor). */
 export const GOVERNOR_BAND_KMH = 4;
 
-export function tractionLimit(v: number): number {
+export function tractionLimit(v: number, vmaxMs: number = ms(VMAX_KMH)): number {
   const base = v <= BASE_SPEED_MS ? MAX_TRACTION_ACCEL : (MAX_TRACTION_ACCEL * BASE_SPEED_MS) / v;
-  const fade = Math.max(0, Math.min(1, (ms(VMAX_KMH) - v) / ms(GOVERNOR_BAND_KMH)));
+  const fade = Math.max(0, Math.min(1, (vmaxMs - v) / ms(GOVERNOR_BAND_KMH)));
   return base * fade;
 }
 
@@ -89,8 +130,12 @@ export class TrainPhysics {
   grade = 0;
   /** Scale factor for traction force (0..1), set by line voltage. */
   powerScale = 1;
+  /** Mode-specific maximum speed (km/h) for this train. */
+  vmaxKmh: number;
 
-  constructor(startChainage = 0) {
+  constructor(startChainage = 0, mode: keyof typeof MODE_DEFAULTS = 'subway') {
+    const defaults = getModeDefaults(mode);
+    this.vmaxKmh = defaults.vmaxKmh;
     this.state = { s: startChainage, v: 0, aCmd: 0, aNet: 0 };
   }
 
@@ -100,7 +145,7 @@ export class TrainPhysics {
     const j = (this.emergency ? EMERGENCY_JERK_LIMIT : JERK_LIMIT) * dt;
     st.aCmd += Math.max(-j, Math.min(j, target - st.aCmd));
     // Traction must also respect the power curve immediately (it can drop as speed rises).
-    if (st.aCmd > 0) st.aCmd = Math.min(st.aCmd, tractionLimit(st.v) * this.powerScale);
+    if (st.aCmd > 0) st.aCmd = Math.min(st.aCmd, tractionLimit(st.v, ms(this.vmaxKmh)) * this.powerScale);
     let a = st.aCmd - resistance(st.v) + gradeAccel(this.grade);
     let v = st.v + a * dt;
     if (v <= 0) {
