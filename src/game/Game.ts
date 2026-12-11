@@ -29,6 +29,7 @@ export interface GameData {
   corridor: CorridorData | null;
   speed?: { sections: { s0: number; s1: number; limitKmh: number }[] } | null;
   substations?: SubstationSite[] | null;
+  mode?: 'subway' | 'lrt' | 'streetcar' | 'bus';
 }
 
 export interface SimDebug {
@@ -76,6 +77,8 @@ export class Game {
   readonly debug: SimDebug;
   private atc: Atc | null = null;
   private substations: SubstationSite[] | null = null;
+  private mode: 'subway' | 'lrt' | 'streetcar' | 'bus' = 'subway';
+  private lineSpeedKmh: number = LINE_SPEED_KMH;
 
   constructor(container: HTMLElement, data: GameData) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -90,7 +93,29 @@ export class Game {
     this.track = new Track(data.line.track, data.profile);
     this.layouts = layoutStations(data.line.stations, data.stations);
     const first = data.line.stations[0];
-    const start = Math.max(CONSIST_LENGTH_M + 2, first?.platformEndM ?? first?.chainageM ?? 0);
+    // ESTIMATE: mode-specific consist lengths and line speeds
+    this.mode = data.mode || 'subway';
+    switch (this.mode) {
+      case 'subway':
+        this.lineSpeedKmh = LINE_SPEED_KMH; // Existing Line 1 values
+        break;
+      case 'lrt':
+        this.lineSpeedKmh = 80; // ESTIMATE: max 80 km/h in tunnel, 60 on surface
+        break;
+      case 'streetcar':
+        this.lineSpeedKmh = 70; // ESTIMATE: max 70 km/h, 25 km/h through special work
+        break;
+      case 'bus':
+        this.lineSpeedKmh = 60; // ESTIMATE: max 60 km/h (city streets 50)
+        break;
+      default:
+        this.lineSpeedKmh = LINE_SPEED_KMH;
+    }
+    const consistLengthM = this.mode === 'subway' ? CONSIST_LENGTH_M :
+                          this.mode === 'lrt' ? 61 : // ESTIMATE: Line 5 Flexity Freedom 2-car about 61 m
+                          this.mode === 'streetcar' ? 30.2 : // Wikipedia: Flexity Outlook 30.2 m
+                          12.2; // ESTIMATE: bus length
+    const start = Math.max(consistLengthM + 2, first?.platformEndM ?? first?.chainageM ?? 0);
     this.physics = new TrainPhysics(start);
 
     if (data.speed?.sections) {
@@ -152,7 +177,11 @@ export class Game {
   /** Debug/test hook: put the head of the train at chainage s, stopped. */
   teleport(s: number): void {
     const st = this.physics.state;
-    st.s = Math.max(CONSIST_LENGTH_M + 2, Math.min(this.track.length, s));
+    // Use mode-specific consist length for teleport offset
+    const offset = this.mode === 'subway' ? CONSIST_LENGTH_M :
+                  this.mode === 'lrt' ? 61 :
+                  this.mode === 'streetcar' ? 30.2 : 12.2;
+    st.s = Math.max(offset + 2, Math.min(this.track.length, s));
     st.v = 0; st.aCmd = 0;
     this.physics.lever = this.input.lever = 0;
   }
@@ -262,9 +291,13 @@ export class Game {
       const ahead = this.track.poseAt(headS + 60);
       this.camera.lookAt(ahead.x - ahead.tz * lat * 0.3, ahead.y + 1.8, ahead.z + ahead.tx * lat * 0.3);
     } else {
-      const back = this.track.poseAt(headS - CONSIST_LENGTH_M - 25);
+      // Use mode-specific consist length for external camera view
+      const offset = this.mode === 'subway' ? CONSIST_LENGTH_M :
+                    this.mode === 'lrt' ? 61 :
+                    this.mode === 'streetcar' ? 30.2 : 12.2;
+      const back = this.track.poseAt(headS - offset - 25);
       this.camera.position.set(back.x - back.tz * 14, back.y + 22, back.z + back.tx * 14);
-      const mid = this.track.poseAt(headS - CONSIST_LENGTH_M / 2);
+      const mid = this.track.poseAt(headS - offset / 2);
       this.camera.lookAt(mid.x, mid.y + 1.5, mid.z);
     }
   }
@@ -304,7 +337,7 @@ export class Game {
       ? `${this.debug.power.volts.toFixed(0)} V · ${this.debug.power.amps.toFixed(1)} kA · ${this.debug.power.band} ${this.debug.power.regenShare ? `regen ${(this.debug.power.regenShare * 100).toFixed(0)}%` : ''}`
       : 'Power: not available';
     lines.textContent = [
-      `Limit ${LINE_SPEED_KMH} km/h (estimate)`,
+      `Limit ${this.lineSpeedKmh} km/h (estimate)`,
       atcTxt,
       `Controller: ${leverTxt}`,
       `Accel ${st.aNet.toFixed(2)} m/s²`,
