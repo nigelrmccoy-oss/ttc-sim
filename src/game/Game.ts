@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { Input } from './Input';
+import { PhotorealTiles, type PhotorealStatus } from './PhotorealTiles';
 import { CONSIST_LENGTH_M, LINE_SPEED_KMH, TrainPhysics, kmh, tractionLimit } from './Physics';
 import { buildScenery, type CorridorData, type SceneryStats } from './Scenery';
 import { Terrain } from './Terrain';
@@ -52,6 +53,7 @@ export interface SimDebug {
   scenery?: SceneryStats;
   atc?: AtcState;
   power?: PowerSample;
+  photorealStatus?: PhotorealStatus;
 }
 
 export class Game {
@@ -67,6 +69,7 @@ export class Game {
   private sun = new THREE.DirectionalLight(0xfff4e5, 2.6);
   private hemi = new THREE.HemisphereLight(0xcfe0f5, 0x5a5146, 0.9);
   private headlight = new THREE.SpotLight(0xfff2d8, 120, 260, 0.5, 0.8, 1.0);
+  private photorealTiles: PhotorealTiles | null = null;
   private sunDir = new THREE.Vector3();
   private cabView = true;
   private acc = 0;
@@ -124,6 +127,9 @@ export class Game {
 
     this.substations = data.substations || null;
 
+    // Photoreal 3D tiles
+    this.photorealTiles = new PhotorealTiles(this);
+
     // Sky, sun and fog.
     const sky = new Sky();
     sky.scale.setScalar(20000);
@@ -161,6 +167,7 @@ export class Game {
         this.terrain.attribution ? 'Imagery: Ontario Imagery Web Map Service, Ontario MNR (OGL-Ontario)' : null,
         'Map data © OpenStreetMap contributors (ODbL)',
         'Station facts: Wikipedia (CC BY-SA)',
+        this.photorealTiles?.isEnabled() ? 'Imagery ©2023 Google, Cesium ion' : null,
       ].filter(Boolean).join(' · ');
     }
     this.scene.add(this.train.group);
@@ -169,6 +176,7 @@ export class Game {
     this.debug = {
       frames: 0, headS: start, speedKmh: 0, lever: 0, stations: data.line.stations.length, trackLengthM: this.track.length,
       gradePct: 0, railElevM: 0, section: '', fps: 0, drawCalls: 0, triangles: 0, hiResTiles: 0, trainModel: 'boxes', world, scenery,
+      photorealStatus: this.photorealTiles?.getStatus() || 'off',
     };
     window.addEventListener('resize', () => this.resize());
     this.resize();
@@ -253,6 +261,12 @@ export class Game {
     this.updateLights(st.s);
     this.imageryT += dt;
     if (this.terrain && this.imageryT > 0.5) { this.imageryT = 0; this.terrain.updateImagery(this.camera.position); }
+
+    // Update photoreal tiles if enabled
+    if (this.photorealTiles?.isEnabled()) {
+      // In a real implementation, we would update the photoreal tiles here
+      // For now, just ensure they're ready to render
+    }
     this.renderer.render(this.scene, this.camera);
     this.updateHud();
 
@@ -368,6 +382,11 @@ export class Game {
     if (this.atc) {
       const atcState = this.atc.update(st.s, v);
       spd.className = atcState.penalty ? 'bad' : atcState.warn ? 'warn' : '';
+    }
+
+    // Update photoreal tiles status in debug info
+    if (this.photorealTiles) {
+      this.debug.photorealStatus = this.photorealTiles.getStatus();
     }
   }
 }
