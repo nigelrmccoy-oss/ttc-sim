@@ -72,6 +72,7 @@ export class Game {
   private photorealTiles: PhotorealTiles | null = null;
   private sunDir = new THREE.Vector3();
   private cabView = true;
+  private photorealMode = false;
   private acc = 0;
   private last = performance.now();
   private fpsT = 0;
@@ -218,6 +219,12 @@ export class Game {
     this.last = now;
     this.input.update(dt);
     if (this.input.consumeCameraToggle()) this.cabView = !this.cabView;
+    // Check for photoreal mode toggle (could be bound to a key or UI)
+    // Photoreal toggle is not yet implemented in Input class, skip for now
+    // if (this.input.consumePhotorealToggle()) {
+    //   this.photorealMode = !this.photorealMode;
+    //   this.updatePhotorealVisibility();
+    // }
     this.physics.lever = this.input.lever;
     this.physics.emergency = this.input.emergency;
     this.acc += dt;
@@ -350,6 +357,7 @@ export class Game {
     const powerTxt = this.debug.power
       ? `${this.debug.power.volts.toFixed(0)} V · ${this.debug.power.amps.toFixed(1)} kA · ${this.debug.power.band} ${this.debug.power.regenShare ? `regen ${(this.debug.power.regenShare * 100).toFixed(0)}%` : ''}`
       : 'Power: not available';
+    const photorealTxt = this.photorealMode ? `Photoreal: ${this.debug.photorealStatus || 'loading'}` : 'Photoreal: off';
     lines.textContent = [
       `Limit ${this.lineSpeedKmh} km/h (estimate)`,
       atcTxt,
@@ -360,6 +368,7 @@ export class Game {
       powerTxt,
       stationTxt,
       `Chainage ${(st.s / 1000).toFixed(3)} / ${(this.track.length / 1000).toFixed(2)} km`,
+      photorealTxt,
     ].join('\n');
     if (panel) {
       const inf = ns?.info;
@@ -387,6 +396,16 @@ export class Game {
     // Update photoreal tiles status in debug info
     if (this.photorealTiles) {
       this.debug.photorealStatus = this.photorealTiles.getStatus();
+    }
+  }
+
+  private updatePhotorealVisibility(): void {
+    // ESTIMATE: In a real implementation, we would hide fake buildings and terrain
+    // For now, just ensure the debug status reflects the mode
+    if (this.photorealMode) {
+      console.log('Photoreal mode enabled - would hide fake buildings and terrain');
+    } else {
+      console.log('Photoreal mode disabled - showing fake buildings and terrain');
     }
   }
 }
