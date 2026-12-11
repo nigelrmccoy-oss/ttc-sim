@@ -96,6 +96,61 @@ try {
     await page.screenshot({ path: path.join(root, `logs/view-${name}.png`) });
     console.log(`  info  ${name.padEnd(15)} s=${d.headS.toFixed(0)} ${d.section.padEnd(20)} grade ${d.gradePct.toFixed(2)}%  calls ${d.drawCalls}  tris ${(d.triangles / 1e6).toFixed(2)}M  fps ${d.fps.toFixed(1)}  hiResTiles ${d.hiResTiles}`);
   }
+
+  // Test additional routes
+  const routes = [
+    { route: '2', name: 'Bloor-Danforth', checkSignals: false },
+    { route: '6', name: 'Bloor', checkSignals: true },
+    { route: '504', name: 'King', checkSignals: true },
+    { route: '29', name: 'Dufferin', checkSignals: false }
+  ];
+
+  for (const { route, name, checkSignals } of routes) {
+    const routeUrl = `${url}?route=${route}`;
+    try {
+      // Check if route data exists
+      const routeCheck = await fetch(routeUrl);
+      if (!routeCheck.ok) {
+        console.log(`  SKIP  ${name} (route ${route}) — data file missing`);
+        continue;
+      }
+
+      const page2 = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      page2.on('pageerror', (e) => errors.push(`route ${route}: ${String(e)}`));
+      await page2.goto(routeUrl, { waitUntil: 'load' });
+
+      // Wait for sim to initialize
+      const dbg2 = await page2.waitForFunction(() => window.__ttcSim && window.__ttcSim.frames > 5, null, { timeout: 30_000 });
+      const d2 = await page2.evaluate(() => ({ ...window.__ttcSim }));
+
+      // Basic checks
+      assert(`route ${route} loads`, !!d2, `route ${route} failed to load`);
+      assert(`route ${route} has finite position`, typeof d2.headS === 'number' && isFinite(d2.headS), `headS=${d2.headS}`);
+      assert(`route ${route} has finite speed`, typeof d2.speedKmh === 'number' && isFinite(d2.speedKmh), `speedKmh=${d2.speedKmh}`);
+
+      // Move 100m to ensure route is functional
+      await page2.evaluate((x) => window.__ttcSimTeleport(x), (d2.headS || 0) + 100);
+      await page2.waitForTimeout(500);
+      const d3 = await page2.evaluate(() => ({ ...window.__ttcSim }));
+      assert(`route ${route} moves`, Math.abs((d3.headS || 0) - (d2.headS || 0)) > 50, `moved ${Math.abs((d3.headS || 0) - (d2.headS || 0))} m`);
+
+      if (checkSignals) {
+        // Signals may not be available for all routes; skip if undefined
+        if (typeof d3.signals === 'undefined') {
+          console.log(`  SKIP  ${name} (route ${route}) — signals not available`);
+        } else {
+          assert(`route ${route} has signals`, typeof d3.signals === 'number' && d3.signals >= 0, `signals=${d3.signals}`);
+        }
+      }
+
+      await page2.screenshot({ path: path.join(root, `logs/route-${route}.png`) });
+      console.log(`  PASS  ${name} (route ${route}) — s=${(d3.headS || 0).toFixed(0)} v=${d3.speedKmh?.toFixed(1) || '0.0'} km/h${checkSignals ? ` signals=${d3.signals}` : ''}`);
+      await page2.close();
+    } catch (e) {
+      failed++;
+      console.error(`  FAIL  ${name} (route ${route}) —`, e?.message ?? e);
+    }
+  }
   const final = await page.evaluate(() => ({ ...window.__ttcSim }));
   console.log(`  info  train model ${final.trainModel}`);
   assert('train model reported (GLB cars when public/models exists)', final.trainModel === (fs.existsSync(path.join(root, 'public/models/tr_cab.glb')) ? 'glb' : 'boxes'), final.trainModel);
