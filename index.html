@@ -10,13 +10,37 @@
     <div id="hud">
       <div id="hud-speed"><span id="spd">0</span><small> km/h</small></div>
       <div id="hud-lines"></div>
+      <label id="photoreal-toggle" class="hud-toggle">
+        <input type="checkbox" id="photoreal-3d-scenery" />
+        <span>Photoreal 3D scenery</span>
+      </label>
     </div>
     <div id="station-info"></div>
-    <div id="attribution"></div>
+    <div id="attribution">
+      <span id="photoreal-attribution" style="display: none;">Imagery ©2023 Google, Cesium ion</span>
+    </div>
     <div id="help">
       W / ↑ power &nbsp; S / ↓ brake &nbsp; X coast &nbsp; Space emergency &nbsp; C camera &nbsp; Gamepad: RT power, LT brake
       <br /><small>Unofficial fan project. Not affiliated with or endorsed by the Toronto Transit Commission.</small>
     </div>
     <script type="module" src="/src/main.ts"></script>
+    <style>
+      .hud-toggle {
+        display: inline-block;
+        margin-left: 10px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .hud-toggle input {
+        margin-right: 5px;
+      }
+      #photoreal-attribution {
+        position: absolute;
+        bottom: 5px;
+        right: 5px;
+        font-size: 10px;
+        color: #888;
+      }
+    </style>
   </body>
 </html>
