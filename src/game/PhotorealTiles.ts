@@ -15,6 +15,7 @@ export class PhotorealTiles {
     private game: Game;
     private status: PhotorealStatus = 'off';
     private token?: string;
+    private loadedTileCount: number = 0;
 
     constructor(game: Game) {
         this.game = game;
@@ -36,6 +37,7 @@ export class PhotorealTiles {
             }
             this.status = 'loading';
             // Load tiles here in the actual implementation
+            this.loadedTileCount = 0; // Reset counter on reload
             this.status = 'ready';
         } else {
             this.status = 'off';
@@ -48,5 +50,13 @@ export class PhotorealTiles {
 
     getAttribution(): string {
         return 'Imagery ©2023 Google, Cesium ion';
+    }
+
+    incrementLoadedTiles(count: number = 1): void {
+        this.loadedTileCount += count;
+    }
+
+    getDebugInfo(): string {
+        return `Photoreal: tiles loaded ${this.loadedTileCount}`;
     }
 }
