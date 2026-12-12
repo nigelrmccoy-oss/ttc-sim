@@ -9,6 +9,7 @@ import { Track, type LineData, type ProfileData, type StationInfo } from './Trac
 import { Train } from './Train';
 import { buildWorld, layoutStations, type StationLayout, type WorldStats } from './World';
 import { Atc, type AtcState } from './Atc';
+import { TrainAudio } from './Audio';
 import { samplePower, type SubstationSite, type PowerSample } from './TractionPower';
 
 const FIXED_DT = 1 / 120;
@@ -54,6 +55,7 @@ export interface SimDebug {
   atc?: AtcState;
   power?: PowerSample;
   photorealStatus?: PhotorealStatus;
+  audio?: { started: boolean; muted: boolean };
 }
 
 export class Game {
@@ -83,6 +85,7 @@ export class Game {
   private substations: SubstationSite[] | null = null;
   private mode: 'subway' | 'lrt' | 'streetcar' | 'bus' = 'subway';
   private lineSpeedKmh: number = LINE_SPEED_KMH;
+  readonly audio = new TrainAudio();
 
   constructor(container: HTMLElement, data: GameData) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -180,6 +183,14 @@ export class Game {
       photorealStatus: this.photorealTiles?.getStatus() || 'off',
     };
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('keydown', () => this.audio.start(), { once: true });
+    window.addEventListener('pointerdown', () => this.audio.start(), { once: true });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyM') {
+        this.audio.started = true;
+        this.audio.muted = !this.audio.muted;
+      }
+    });
     this.resize();
   }
 
@@ -269,6 +280,9 @@ export class Game {
     this.imageryT += dt;
     if (this.terrain && this.imageryT > 0.5) { this.imageryT = 0; this.terrain.updateImagery(this.camera.position); }
 
+    // Update audio
+    this.audio.update(this.physics.state.v, this.physics.lever, this.track.classAt(this.physics.state.s) === 'tunnel', dt);
+
     // Update photoreal tiles if enabled
     if (this.photorealTiles?.isEnabled()) {
       // In a real implementation, we would update the photoreal tiles here
@@ -286,6 +300,7 @@ export class Game {
       drawCalls: info.calls, triangles: info.triangles, hiResTiles: this.terrain?.hiResLoaded ?? 0,
       trainModel: this.train.model,
       atc: this.atc ? this.atc.update(this.physics.state.s, kmh(this.physics.state.v)) : undefined,
+      audio: { started: this.audio.started, muted: this.audio.muted },
     });
   }
 
@@ -358,6 +373,7 @@ export class Game {
       ? `${this.debug.power.volts.toFixed(0)} V · ${this.debug.power.amps.toFixed(1)} kA · ${this.debug.power.band} ${this.debug.power.regenShare ? `regen ${(this.debug.power.regenShare * 100).toFixed(0)}%` : ''}`
       : 'Power: not available';
     const photorealTxt = this.photorealMode ? `Photoreal: ${this.debug.photorealStatus || 'loading'}` : 'Photoreal: off';
+    const audioTxt = this.audio.muted ? 'Sound: off' : 'Sound: on';
     lines.textContent = [
       `Limit ${this.lineSpeedKmh} km/h (estimate)`,
       atcTxt,
@@ -369,6 +385,7 @@ export class Game {
       stationTxt,
       `Chainage ${(st.s / 1000).toFixed(3)} / ${(this.track.length / 1000).toFixed(2)} km`,
       photorealTxt,
+      audioTxt,
     ].join('\n');
     if (panel) {
       const inf = ns?.info;
