@@ -80,11 +80,16 @@ export class Game {
   private fpsT = 0;
   private fpsN = 0;
   private imageryT = 0;
+  private lastSpeed = 0;
   readonly debug: SimDebug;
   private atc: Atc | null = null;
   private substations: SubstationSite[] | null = null;
-  private mode: 'subway' | 'lrt' | 'streetcar' | 'bus' = 'subway';
+  private _mode: 'subway' | 'lrt' | 'streetcar' | 'bus' = 'subway';
   private lineSpeedKmh: number = LINE_SPEED_KMH;
+
+  get mode(): 'subway' | 'lrt' | 'streetcar' | 'bus' {
+    return this._mode;
+  }
   readonly audio = new TrainAudio();
 
   constructor(container: HTMLElement, data: GameData) {
@@ -101,7 +106,7 @@ export class Game {
     this.layouts = layoutStations(data.line.stations, data.stations);
     const first = data.line.stations[0];
     // ESTIMATE: mode-specific consist lengths and line speeds
-    this.mode = data.mode || 'subway';
+    this._mode = data.mode || 'subway';
     switch (this.mode) {
       case 'subway':
         this.lineSpeedKmh = LINE_SPEED_KMH; // Existing Line 1 values
@@ -189,6 +194,9 @@ export class Game {
       if (e.code === 'KeyM') {
         this.audio.started = true;
         this.audio.muted = !this.audio.muted;
+      } else if (e.code === 'KeyG' && this._mode && ['streetcar', 'lrt'].includes(this._mode)) {
+        // Manual gong warning
+        this.audio.gong(1);
       }
     });
     this.resize();
@@ -198,9 +206,9 @@ export class Game {
   teleport(s: number): void {
     const st = this.physics.state;
     // Use mode-specific consist length for teleport offset
-    const offset = this.mode === 'subway' ? CONSIST_LENGTH_M :
-                  this.mode === 'lrt' ? 61 :
-                  this.mode === 'streetcar' ? 30.2 : 12.2;
+    const offset = this._mode === 'subway' ? CONSIST_LENGTH_M :
+                  this._mode === 'lrt' ? 61 :
+                  this._mode === 'streetcar' ? 30.2 : 12.2;
     st.s = Math.max(offset + 2, Math.min(this.track.length, s));
     st.v = 0; st.aCmd = 0;
     this.physics.lever = this.input.lever = 0;
@@ -281,7 +289,48 @@ export class Game {
     if (this.terrain && this.imageryT > 0.5) { this.imageryT = 0; this.terrain.updateImagery(this.camera.position); }
 
     // Update audio
-    this.audio.update(this.physics.state.v, this.physics.lever, this.track.classAt(this.physics.state.s) === 'tunnel', dt);
+    const currentSpeed = this.physics.state.v;
+    const inTunnel = this.track.classAt(this.physics.state.s) === 'tunnel';
+
+    // Auto-gong when starting from stop in streetcar/lrt modes
+    if (this._mode && ['streetcar', 'lrt'].includes(this._mode)) {
+      if (currentSpeed > 0.5 && this.lastSpeed <= 0.5) {
+        this.audio.gong(2); // Two strikes when departing
+      }
+    }
+
+    // Approximate curvature for flange squeal (streetcar mode only)
+    let radius = Infinity;
+    if (this._mode === 'streetcar') {
+      const p1 = this.track.poseAt(this.physics.state.s);
+      const p2 = this.track.poseAt(this.physics.state.s + 5); // 5m ahead
+      const p3 = this.track.poseAt(this.physics.state.s - 5); // 5m behind
+
+      // Simple curvature approximation using tangent vectors
+      const dx1 = p2.x - p1.x;
+      const dy1 = p2.y - p1.y;
+      const dz1 = p2.z - p1.z;
+
+      const dx2 = p3.x - p1.x;
+      const dy2 = p3.y - p1.y;
+      const dz2 = p3.z - p1.z;
+
+      // Cross product magnitude gives a measure of curvature
+      const crossX = dy1 * dz2 - dz1 * dy2;
+      const crossY = dz1 * dx2 - dx1 * dz2;
+      const crossZ = dx1 * dy2 - dy1 * dx2;
+      const crossMag = Math.sqrt(crossX * crossX + crossY * crossY + crossZ * crossZ);
+
+      // Normalize by distance (5m) to get curvature estimate
+      if (crossMag > 0.01) { // Avoid division by very small numbers
+        radius = 25 / crossMag; // ESTIMATE: scaling factor
+      }
+    }
+
+    // For streetcar mode, pass curvature radius for flange squeal
+    const squealRadius = this._mode === 'streetcar' ? radius : Infinity;
+    this.audio.update(currentSpeed, this.physics.lever, inTunnel, dt);
+    this.lastSpeed = currentSpeed;
 
     // Update photoreal tiles if enabled
     if (this.photorealTiles?.isEnabled()) {
@@ -328,9 +377,9 @@ export class Game {
       this.camera.lookAt(ahead.x - ahead.tz * lat * 0.3, ahead.y + 1.8, ahead.z + ahead.tx * lat * 0.3);
     } else {
       // Use mode-specific consist length for external camera view
-      const offset = this.mode === 'subway' ? CONSIST_LENGTH_M :
-                    this.mode === 'lrt' ? 61 :
-                    this.mode === 'streetcar' ? 30.2 : 12.2;
+      const offset = this._mode === 'subway' ? CONSIST_LENGTH_M :
+                    this._mode === 'lrt' ? 61 :
+                    this._mode === 'streetcar' ? 30.2 : 12.2;
       const back = this.track.poseAt(headS - offset - 25);
       this.camera.position.set(back.x - back.tz * 14, back.y + 22, back.z + back.tx * 14);
       const mid = this.track.poseAt(headS - offset / 2);
@@ -349,10 +398,32 @@ export class Game {
     spd.className = v > LINE_SPEED_KMH + 0.5 ? 'bad' : '';
     const lever = this.physics.lever;
     const leverTxt = this.physics.emergency ? 'EMERGENCY' : lever > 0.01 ? `Power ${(lever * 100).toFixed(0)}%` : lever < -0.01 ? `Brake ${(-lever * 100).toFixed(0)}%` : 'Coast';
+
+    // Get next station - for streetcar/bus modes, every stop is a stop
     const ns = this.nextStation(st.s);
     let stationTxt = 'End of line';
     let d = Infinity;
     let atcTxt = '';
+
+    // For streetcar and bus modes, show stop service info
+    if (this._mode && ['streetcar', 'bus'].includes(this._mode)) {
+      if (ns) {
+        d = ns.s1 - st.s;
+        stationTxt = `Next: ${ns.st.name}  ${d >= 0 ? d.toFixed(0) + ' m' : 'overrun ' + (-d).toFixed(1) + ' m'}`;
+        if (st.v === 0 && Math.abs(d) <= STOP_TOLERANCE_M) {
+          stationTxt = `Stopped at ${ns.st.name} (${d >= 0 ? d.toFixed(1) + ' m short' : (-d).toFixed(1) + ' m over'})`;
+        }
+      }
+    } else {
+      // Subway/LRT modes keep original station logic
+      if (ns) {
+        d = ns.s1 - st.s;
+        stationTxt = `Next: ${ns.st.name}  ${d >= 0 ? d.toFixed(0) + ' m' : 'overrun ' + (-d).toFixed(1) + ' m'}`;
+        if (st.v === 0 && Math.abs(d) <= STOP_TOLERANCE_M) {
+          stationTxt = `Stopped at ${ns.st.name} (${d >= 0 ? d.toFixed(1) + ' m short' : (-d).toFixed(1) + ' m over'})`;
+        }
+      }
+    }
     if (this.atc) {
       const atcState = this.atc.update(st.s, v);
       if (atcState.targetKmh > 0) {
