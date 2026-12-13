@@ -160,6 +160,12 @@ try {
   const infoPanel = await page.evaluate(() => { window.__ttcSimTeleport(23000); return new Promise((r) => setTimeout(() => r(document.getElementById('station-info').textContent), 1500)); });
   assert('station info panel shows on approach', /Union/.test(infoPanel) && /Opened/.test(infoPanel), infoPanel.split('\n').slice(0, 3).join(' | '));
   const hud = await page.textContent('#hud');
+  // Test audio mute toggle
+  await page.keyboard.press('KeyM');
+  await page.waitForTimeout(200);
+  const dbgAfterMute = await page.evaluate(() => ({ ...window.__ttcSim }));
+  assert('audio state exposed and mute toggles', dbgAfterMute.audio && dbgAfterMute.audio.muted === true, JSON.stringify(dbgAfterMute.audio));
+
   assert('HUD shows speed and next station', /km\/h/.test(hud) && /Next:|Stopped at/.test(hud));
   assert('no console errors', errors.length === 0, errors.slice(0, 5).join(' | '));
   assert('ATC state exposed', !final.atc || (typeof final.atc.limitKmh === 'number' && typeof final.atc.targetKmh === 'number' && typeof final.atc.ceilingKmh === 'number'));
