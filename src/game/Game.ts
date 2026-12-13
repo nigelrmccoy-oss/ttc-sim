@@ -975,7 +975,7 @@ export class Game {
       document.body.appendChild(monitor);
     }
 
-    // Update content
+    // Update content with additional track information
     const lines = [
       `Track Monitor`,
       `Position: ${(st.s / 1000).toFixed(3)} km / ${(this.track.length / 1000).toFixed(2)} km`,
