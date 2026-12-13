@@ -24,9 +24,12 @@ export class TrainAudio {
 
   private lastLever = 0;
   private lastChainage = 0;
+  private lastSpeed = 0;
   private readonly rollingBuffer: AudioBuffer;
+  private gongOscillators: OscillatorNode[] = [];
 
   private _started = false;
+  private _mode: 'subway' | 'lrt' | 'streetcar' | 'bus' | null = null;
 
   get started(): boolean {
     return this._started;
@@ -37,6 +40,10 @@ export class TrainAudio {
   }
 
   muted = false;
+
+  setMode(mode: 'subway' | 'lrt' | 'streetcar' | 'bus'): void {
+    this._mode = mode;
+  }
 
   constructor() {
     // Create AudioContext lazily in start()
@@ -100,6 +107,13 @@ export class TrainAudio {
 
     // Update last state
     this.lastLever = lever;
+
+    // Handle gong for streetcar/lrt when starting from stop
+    if (this._mode && ['streetcar', 'lrt'].includes(this._mode) && vMs > 0.5 && this.lastSpeed <= 0.5) {
+      this.gong(2);
+    }
+
+    this.lastSpeed = vMs;
   }
 
   private updateTraction(vMs: number, lever: number, inTunnel: boolean, now: number): void {
@@ -222,6 +236,48 @@ export class TrainAudio {
     }
 
     this.rollingGain.gain.setTargetAtTime(rollingGain, now, 0.05);
+
+    // Handle flange squeal for streetcar mode
+    if (this._mode === 'streetcar') {
+      this.updateFlangeSqueal(vMs, inTunnel, now);
+    }
+  }
+
+  private updateFlangeSqueal(vMs: number, inTunnel: boolean, now: number): void {
+    const ctx = this.context;
+    const isSquealing = vMs > 2.0; // Only squeal above 2 m/s
+
+    if (!isSquealing) return;
+
+    // Create noise source for flange squeal
+    const noise = ctx.createBufferSource();
+    const noiseBuffer = ctx.createBuffer(1, 4096, ctx.sampleRate);
+    const noiseData = noiseBuffer.getChannelData(0);
+
+    // Generate band-limited noise (2.5-4 kHz)
+    for (let i = 0; i < noiseData.length; i++) {
+      // Simple band-pass filter approximation
+      const t = i / ctx.sampleRate;
+      const freq = 3000 + Math.sin(t * 10) * 500; // Slow wobble
+      noiseData[i] = (Math.random() * 2 - 1) * 0.1 * Math.sin(2 * Math.PI * freq * t);
+    }
+
+    noise.buffer = noiseBuffer;
+    noise.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(3250, now); // Center at 3.25 kHz
+    filter.Q.setValueAtTime(1.5, now); // Q factor for bandwidth
+
+    noise.connect(filter);
+    filter.connect(this.rollingGain);
+
+    noise.start(now);
+
+    // Set gain - very low to avoid harshness
+    const squealGain = 0.02 * Math.min(1, vMs / 10);
+    this.rollingGain.gain.setTargetAtTime(squealGain, now, 0.05);
   }
 
   private updateContactors(lever: number, now: number): void {
@@ -278,5 +334,59 @@ export class TrainAudio {
     }
 
     return buffer;
+  }
+
+  gong(strikes = 2): void {
+    if (!this.started || this.muted) return;
+
+    const ctx = this.context;
+    const now = ctx.currentTime;
+    const baseFreq = 1050; // ESTIMATE: base frequency for streetcar gong
+    const attackTime = 0.002; // 2 ms attack
+    const decayTime = 0.9; // 0.9 s decay on fundamental
+
+    // Clear any existing gong oscillators
+    this.gongOscillators.forEach(osc => {
+      if (osc) osc.stop(now);
+    });
+    this.gongOscillators = [];
+
+    for (let strike = 0; strike < strikes; strike++) {
+      const strikeTime = now + strike * 0.28; // ESTIMATE: 0.28 s between strikes
+
+      // Create 4 partials for bell-like sound
+      const frequencies = [
+        baseFreq,
+        baseFreq * 2.76, // ESTIMATE: inharmonic partial
+        baseFreq * 5.40, // ESTIMATE: inharmonic partial
+        baseFreq * 8.93  // ESTIMATE: inharmonic partial
+      ];
+
+      const gains = [0.5, 0.3, 0.15, 0.1]; // Relative amplitudes
+
+      frequencies.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, strikeTime);
+
+        // Connect and start
+        osc.connect(gain);
+        gain.connect(this.contactorGain);
+
+        // Envelope: attack then exponential decay
+        gain.gain.setValueAtTime(0, strikeTime);
+        gain.gain.linearRampToValueAtTime(0.1 * gains[i], strikeTime + attackTime);
+
+        const decayRate = i === 0 ? decayTime : decayTime * 0.3; // Faster decay on higher partials
+        gain.gain.exponentialRampToValueAtTime(0.001, strikeTime + attackTime + decayRate);
+
+        osc.start(strikeTime);
+        osc.stop(strikeTime + decayRate + attackTime + 0.1); // Small buffer
+
+        this.gongOscillators.push(osc);
+      });
+    }
   }
 }
