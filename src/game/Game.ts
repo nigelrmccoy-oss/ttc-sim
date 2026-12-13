@@ -336,6 +336,7 @@ export class Game {
   private cabView = true;
   private photorealMode = false;
   private cabGauges: CabGauges | null = null;
+  private trackMonitorVisible = false;
   private acc = 0;
   private last = performance.now();
   private fpsT = 0;
@@ -602,6 +603,10 @@ export class Game {
         if (this.cabGauges) {
           this.cabGauges.setVisible(!this.cabGauges['visible']);
         }
+      } else if (e.code === 'KeyT') {
+        // Toggle track monitor visibility
+        this.trackMonitorVisible = !this.trackMonitorVisible;
+        this.updateTrackMonitor();
       }
     });
     this.resize();
@@ -941,6 +946,50 @@ export class Game {
     if (this.photorealTiles) {
       this.debug.photorealStatus = this.photorealTiles.getStatus();
     }
+
+    // Update track monitor every frame
+    this.updateTrackMonitor();
+  }
+
+  private updateTrackMonitor(): void {
+    const st = this.physics.state;
+    const v = kmh(st.v);
+    const ns = this.nextStation(st.s);
+
+    // Create or update track monitor element
+    let monitor = document.getElementById('track-monitor');
+    if (!monitor) {
+      monitor = document.createElement('div');
+      monitor.id = 'track-monitor';
+      monitor.style.position = 'absolute';
+      monitor.style.top = '10px';
+      monitor.style.right = '10px';
+      monitor.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
+      monitor.style.color = 'white';
+      monitor.style.padding = '10px';
+      monitor.style.borderRadius = '5px';
+      monitor.style.fontFamily = 'Arial, sans-serif';
+      monitor.style.fontSize = '12px';
+      monitor.style.zIndex = '1000';
+      monitor.style.display = 'none';
+      document.body.appendChild(monitor);
+    }
+
+    // Update content
+    const lines = [
+      `Track Monitor`,
+      `Position: ${(st.s / 1000).toFixed(3)} km / ${(this.track.length / 1000).toFixed(2)} km`,
+      `Speed: ${v.toFixed(0)} km/h (Limit: ${this.lineSpeedKmh} km/h)`,
+      `Accel: ${st.aNet.toFixed(2)} m/s²`,
+      `Grade: ${(this.track.gradeAt(st.s) * 100).toFixed(1)}%`,
+      `Rail Elev: ${this.track.railAt(st.s).toFixed(1)} m`,
+      `Section: ${this.track.constructionAt(st.s)}`,
+      `Next Station: ${ns ? ns.st.name : 'End of line'}`,
+      `Distance to Next: ${ns ? (ns.s1 - st.s).toFixed(0) + ' m' : 'N/A'}`
+    ];
+
+    monitor.textContent = lines.join('\n');
+    monitor.style.display = this.trackMonitorVisible ? 'block' : 'none';
   }
 
   private updateActivityMode(headS: number, speed: number): void {
