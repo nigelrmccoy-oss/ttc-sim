@@ -11,6 +11,7 @@ import { buildWorld, layoutStations, type StationLayout, type WorldStats } from 
 import { Atc, type AtcState } from './Atc';
 import { TrainAudio } from './Audio';
 import { samplePower, type SubstationSite, type PowerSample } from './TractionPower';
+import { ACTIVITIES } from './Activities';
 
 const FIXED_DT = 1 / 120;
 /** ESTIMATE: tolerance for a "good" platform stop, metres either side of the stop mark. */
@@ -58,6 +59,28 @@ export interface SimDebug {
   audio?: { started: boolean; muted: boolean };
 }
 
+export interface ActivityState {
+  activityId: string;
+  scheduledStops: Array<{
+    stationId: string;
+    arriveTime: string;
+    departTime: string;
+    dwellMinutes: number;
+    platform?: string | null;
+    isTerminus: boolean;
+  }>;
+  score: number;
+  penalties: {
+    overspeed: number;
+    hardBraking: number;
+    missedStops: number;
+    earlyDepartures: number;
+  };
+  currentStopIndex: number;
+  started: boolean;
+  completed: boolean;
+}
+
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -86,13 +109,138 @@ export class Game {
   private substations: SubstationSite[] | null = null;
   private _mode: 'subway' | 'lrt' | 'streetcar' | 'bus' = 'subway';
   private lineSpeedKmh: number = LINE_SPEED_KMH;
+  private activityState: ActivityState | null = null;
 
   get mode(): 'subway' | 'lrt' | 'streetcar' | 'bus' {
     return this._mode;
   }
+
+  /** Load an activity by ID and start it */
+  loadAndStartActivity(activityId: string): void {
+    const activity = ACTIVITIES.find(a => a.id === activityId);
+    if (activity) {
+      this.startActivity(activity.id, activity.scheduledStops);
+    } else {
+      console.warn(`Activity ${activityId} not found`);
+    }
+  }
+
+  /** Start an activity run with scoring */
+  startActivity(activityId: string, scheduledStops: Array<{
+    stationId: string;
+    arriveTime: string;
+    departTime: string;
+    dwellMinutes: number;
+    platform?: string | null;
+    isTerminus: boolean;
+  }>): void {
+    this.activityState = {
+      activityId,
+      scheduledStops,
+      score: 0,
+      penalties: {
+        overspeed: 0,
+        hardBraking: 0,
+        missedStops: 0,
+        earlyDepartures: 0
+      },
+      currentStopIndex: 0,
+      started: false,
+      completed: false
+    };
+  }
+
+  /** End the current activity and show final score */
+  endActivity(): void {
+    if (!this.activityState) return;
+
+    this.activityState.completed = true;
+    this.showFinalScore();
+  }
+
+  private showFinalScore(): void {
+    if (!this.activityState) return;
+
+    const baseScore = 1000; // Base score for completing the activity
+    const penaltyTotal = Object.values(this.activityState.penalties).reduce((sum, p) => sum + p, 0);
+    const finalScore = Math.max(0, baseScore - penaltyTotal * 10);
+
+    // Create overlay element
+    const overlay = document.createElement('div');
+    overlay.id = 'activity-score-overlay';
+    overlay.style.position = 'absolute';
+    overlay.style.top = '50%';
+    overlay.style.left = '50%';
+    overlay.style.transform = 'translate(-50%, -50%)';
+    overlay.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+    overlay.style.color = 'white';
+    overlay.style.padding = '20px';
+    overlay.style.borderRadius = '10px';
+    overlay.style.fontFamily = 'Arial, sans-serif';
+    overlay.style.textAlign = 'center';
+    overlay.style.zIndex = '1000';
+    overlay.style.width = '80%';
+    overlay.style.maxWidth = '500px';
+
+    const title = document.createElement('h2');
+    title.textContent = 'Activity Complete!';
+    title.style.marginTop = '0';
+
+    const scoreDisplay = document.createElement('div');
+    scoreDisplay.style.fontSize = '2em';
+    scoreDisplay.style.fontWeight = 'bold';
+    scoreDisplay.style.margin = '20px 0';
+    scoreDisplay.textContent = `Final Score: ${finalScore}`;
+
+    const details = document.createElement('div');
+    details.style.marginBottom = '20px';
+
+    const penaltyList = document.createElement('ul');
+    penaltyList.style.textAlign = 'left';
+    penaltyList.style.margin = '10px auto';
+    penaltyList.style.width = '80%';
+
+    Object.entries(this.activityState.penalties).forEach(([type, count]) => {
+      if (count > 0) {
+        const item = document.createElement('li');
+        item.textContent = `${type}: ${count} × 10 points`;
+        penaltyList.appendChild(item);
+      }
+    });
+
+    details.appendChild(penaltyList);
+
+    const restartBtn = document.createElement('button');
+    restartBtn.textContent = 'Restart Activity';
+    restartBtn.style.padding = '10px 20px';
+    restartBtn.style.backgroundColor = '#4CAF50';
+    restartBtn.style.color = 'white';
+    restartBtn.style.border = 'none';
+    restartBtn.style.borderRadius = '5px';
+    restartBtn.style.cursor = 'pointer';
+    restartBtn.style.fontSize = '1em';
+
+    restartBtn.addEventListener('click', () => {
+      document.body.removeChild(overlay);
+      this.activityState = null;
+    });
+
+    overlay.appendChild(title);
+    overlay.appendChild(scoreDisplay);
+    overlay.appendChild(details);
+    overlay.appendChild(restartBtn);
+
+    document.body.appendChild(overlay);
+  }
   readonly audio = new TrainAudio();
 
   constructor(container: HTMLElement, data: GameData) {
+    // Check if we should start in activity mode (could be passed via data or URL)
+    const urlParams = new URLSearchParams(window.location.search);
+    const activityId = urlParams.get('activity');
+    if (activityId) {
+      this.loadAndStartActivity(activityId);
+    }
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -197,6 +345,11 @@ export class Game {
       } else if (e.code === 'KeyG' && this._mode && ['streetcar', 'lrt'].includes(this._mode)) {
         // Manual gong warning
         this.audio.gong(1);
+      } else if (e.code === 'KeyA') {
+        // Test activity mode - start the first activity
+        if (ACTIVITIES.length > 0) {
+          this.loadAndStartActivity(ACTIVITIES[0].id);
+        }
       }
     });
     this.resize();
@@ -445,6 +598,30 @@ export class Game {
       : 'Power: not available';
     const photorealTxt = this.photorealMode ? `Photoreal: ${this.debug.photorealStatus || 'loading'}` : 'Photoreal: off';
     const audioTxt = this.audio.muted ? 'Sound: off' : 'Sound: on';
+
+    // Activity status for HUD
+    let activityStatus = '';
+    if (this.activityState) {
+      if (this.activityState.completed) {
+        activityStatus = 'Activity completed!';
+      } else if (this.activityState.started) {
+        const penalties = Object.values(this.activityState.penalties).reduce((sum, p) => sum + p, 0);
+        activityStatus = `Activity: ${penalties} penalties`;
+      } else {
+        activityStatus = 'Press A to start activity mode';
+      }
+    }
+
+    // Activity mode HUD updates
+    let activityTxt = '';
+    if (this.activityState && this.activityState.started) {
+      const currentStop = this.activityState.scheduledStops[this.activityState.currentStopIndex];
+      if (currentStop) {
+        const scheduledArrive = this.parseTime(currentStop.arriveTime);
+        activityTxt = `Next: ${currentStop.stationId} at ${scheduledArrive.hours.toString().padStart(2, '0')}:${scheduledArrive.minutes.toString().padStart(2, '0')}`;
+      }
+    }
+
     lines.textContent = [
       `Limit ${this.lineSpeedKmh} km/h (estimate)`,
       atcTxt,
@@ -454,6 +631,8 @@ export class Game {
       `${this.track.constructionAt(st.s)} · rail ${this.track.railAt(st.s).toFixed(1)} m`,
       powerTxt,
       stationTxt,
+      activityTxt || '',
+      activityStatus,
       `Chainage ${(st.s / 1000).toFixed(3)} / ${(this.track.length / 1000).toFixed(2)} km`,
       photorealTxt,
       audioTxt,
@@ -481,10 +660,76 @@ export class Game {
       spd.className = atcState.penalty ? 'bad' : atcState.warn ? 'warn' : '';
     }
 
+    // Activity mode updates
+    this.updateActivityMode(st.s, st.v);
+
     // Update photoreal tiles status in debug info
     if (this.photorealTiles) {
       this.debug.photorealStatus = this.photorealTiles.getStatus();
     }
+  }
+
+  private updateActivityMode(headS: number, speed: number): void {
+    if (!this.activityState) return;
+
+    // Check for overspeed penalties
+    const currentLimit = this.atc?.update(headS, kmh(speed))?.limitKmh || this.lineSpeedKmh;
+    if (kmh(speed) > currentLimit + 0.5) {
+      this.activityState.penalties.overspeed++;
+    }
+
+    // Check for hard braking penalties
+    const st = this.physics.state;
+    if (st.aNet < -2.5 && kmh(speed) > 10) { // Hard braking below -2.5 m/s² at speeds above 10 km/h
+      this.activityState.penalties.hardBraking++;
+    }
+
+    // Check for station stops
+    const ns = this.nextStation(headS);
+    if (ns && !this.activityState.started) {
+      // First stop - activity starts here
+      this.activityState.started = true;
+    }
+
+    if (this.activityState.started && ns && this.activityState.currentStopIndex < this.activityState.scheduledStops.length) {
+      const scheduledStop = this.activityState.scheduledStops[this.activityState.currentStopIndex];
+      const isAtStop = Math.abs(ns.s1 - headS) <= STOP_TOLERANCE_M;
+
+      if (isAtStop && st.v === 0) {
+        // Check if we arrived on time
+        const now = new Date();
+        const scheduledArrive = this.parseTime(scheduledStop.arriveTime);
+        const scheduledDepart = this.parseTime(scheduledStop.departTime);
+
+        // ESTIMATE: Simple time comparison (no date context)
+        const arriveTime = now.getHours() * 60 + now.getMinutes();
+        const scheduledArriveMin = scheduledArrive.hours * 60 + scheduledArrive.minutes;
+        const scheduledDepartMin = scheduledDepart.hours * 60 + scheduledDepart.minutes;
+
+        // Check for missed stop (arrived too late)
+        if (arriveTime > scheduledArriveMin + 2) { // More than 2 minutes late
+          this.activityState.penalties.missedStops++;
+        }
+
+        // Check for early departure
+        if (arriveTime < scheduledDepartMin - scheduledStop.dwellMinutes) {
+          this.activityState.penalties.earlyDepartures++;
+        }
+
+        // Move to next stop
+        this.activityState.currentStopIndex++;
+
+        // Check if this is the final stop
+        if (scheduledStop.isTerminus) {
+          this.endActivity();
+        }
+      }
+    }
+  }
+
+  private parseTime(timeStr: string): { hours: number; minutes: number } {
+    const [hours, minutes] = timeStr.split(':').map(Number);
+    return { hours, minutes };
   }
 
   private updatePhotorealVisibility(): void {
