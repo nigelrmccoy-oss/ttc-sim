@@ -198,7 +198,7 @@ function speedBoardCanvas(limit: number): THREE.CanvasTexture {
 
 export interface WorldStats { chunks: number; tunnelM: number; boredM: number; viaductM: number; portals: number; speedBoards: number }
 
-export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLayout[], speed?: {s0: number; s1: number; limitKmh: number}[]): WorldStats {
+export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLayout[], speed: {s0: number; s1: number; limitKmh: number}[] = []): WorldStats {
   const L = track.length;
   const CHUNK_M = 500; // per-chunk meshes so frustum culling can skip off-screen line
   const mats = {
