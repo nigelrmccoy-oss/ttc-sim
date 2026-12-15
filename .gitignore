@@ -23,3 +23,4 @@ public/data/line1_profile.json
 public/data/line1_speed.json
 public/data/line1_substations.json
 __pycache__/
+*.pyc
