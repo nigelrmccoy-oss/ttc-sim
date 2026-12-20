@@ -23,6 +23,7 @@ from kit import (
     cyl,
     mat,
     move_to_collection,
+    join_by_material,
     export_glb,
     render_preview,
     tri_count,
@@ -133,6 +134,36 @@ def build_body_section(name, length, width, height, roof_height, loc, col):
             "glass_dark"
         )
         move_to_collection(bpy.context.active_object, col)
+
+    # Steps (high floor)
+    if "A" in name:  # Only front section has steps
+        step_width = width * 0.8
+        step_depth = 0.3
+        step_height = 0.2
+
+        # Main step platform
+        box(
+            f"{name}_step_platform",
+            (step_width, step_depth, step_height),
+            (loc[0], loc[1] - length/2 + 0.5, height/2 - step_height/2),
+            "steel_grey"
+        )
+        move_to_collection(bpy.context.active_object, col)
+
+        # Step risers
+        for i in range(3):
+            riser_loc = (
+                loc[0],
+                loc[1] - length/2 + 0.5 + step_depth * (i + 0.5),
+                height/2 - step_height/2 - step_height * (i + 1)
+            )
+            box(
+                f"{name}_step_riser_{i}",
+                (step_width, step_depth * 0.8, step_height),
+                riser_loc,
+                "steel_grey"
+            )
+            move_to_collection(bpy.context.active_object, col)
 
 def build_bellows(loc, col):
     """Build the articulation bellows between sections."""
@@ -281,7 +312,7 @@ def build_trolley_pole(trolley_col):
     )
     move_to_collection(bpy.context.active_object, trolley_col)
 
-    # Pole
+    # Pole (named for animation)
     cyl(
         "trolley_pole",
         radius=pole_radius,
@@ -298,6 +329,17 @@ def build_trolley_pole(trolley_col):
         radius=wheel_radius,
         height=wheel_radius * 0.3,
         loc=(pole_loc[0], pole_loc[1], pole_height + wheel_radius),
+        mat_name="steel_grey"
+    )
+    move_to_collection(bpy.context.active_object, trolley_col)
+
+    # Trolley wire (simplified)
+    wire_length = 2.0
+    cyl(
+        "trolley_wire",
+        radius=0.01,
+        height=wire_length,
+        loc=(pole_loc[0], pole_loc[1], pole_height + wheel_radius + wire_length/2),
         mat_name="steel_grey"
     )
     move_to_collection(bpy.context.active_object, trolley_col)
@@ -350,12 +392,78 @@ def build_details(details_col):
     )
     move_to_collection(bpy.context.active_object, details_col)
 
+    # Route number display (blank)
+    route_width = 0.2
+    route_height = 0.3
+    route_loc = (
+        ALRV_WIDTH/2 - 0.15,
+        -SECTION_LENGTH/2 + 0.8,
+        ALRV_HEIGHT * 0.6
+    )
+    box(
+        "route_display",
+        (route_width, route_height, 0.05),
+        route_loc,
+        "steel_grey"
+    )
+    move_to_collection(bpy.context.active_object, details_col)
+
+    # Side mirrors
+    mirror_radius = 0.1
+    mirror_loc = (
+        ALRV_WIDTH/2 - 0.05,
+        -SECTION_LENGTH/2 + 1.5,
+        ALRV_HEIGHT * 0.8
+    )
+    cyl(
+        "side_mirror",
+        radius=mirror_radius,
+        height=mirror_radius * 0.3,
+        loc=mirror_loc,
+        mat_name="glass_dark"
+    )
+    move_to_collection(bpy.context.active_object, details_col)
+
+    # Handrails (exterior)
+    rail_radius = 0.02
+    rail_height = ALRV_HEIGHT * 0.6
+
+    # Front handrail
+    cyl(
+        "handrail_front",
+        radius=rail_radius,
+        height=rail_height,
+        loc=(ALRV_WIDTH/2 - 0.1, -SECTION_LENGTH/2 + 0.5, rail_height/2),
+        mat_name="steel_grey"
+    )
+    move_to_collection(bpy.context.active_object, details_col)
+
+    # Rear handrail
+    cyl(
+        "handrail_rear",
+        radius=rail_radius,
+        height=rail_height,
+        loc=(ALRV_WIDTH/2 - 0.1, SECTION_LENGTH/2 - 1.5, rail_height/2),
+        mat_name="steel_grey"
+    )
+    move_to_collection(bpy.context.active_object, details_col)
+
+def merge_by_material():
+    """Merge meshes by material to reduce draw calls."""
+    # Merge each collection's objects by material
+    for col_name in ["alrv_body", "alrv_trucks", "alrv_doors", "alrv_trolley", "alrv_details"]:
+        if col_name in bpy.data.collections:
+            join_by_material(col_name)
+
 def main():
     """Main entry point."""
     args = parse_args()
 
     # Build the ALRV
     build_alrv()
+
+    # Merge meshes by material for optimization
+    merge_by_material()
 
     # Export the model
     export_glb(args.out)
