@@ -11,18 +11,20 @@ export type DoorPhase = 'closed' | 'opening' | 'open' | 'closing';
 export class DoorCycle {
   phase: DoorPhase = 'closed';
   t: number = 0;
+  private _locked: boolean = true;
 
   requestOpen(canOpen: boolean): boolean {
     if (canOpen && this.phase === 'closed') {
       this.phase = 'opening';
       this.t = 0;
+      this._locked = false;
       return true;
     }
     return false;
   }
 
   requestClose(): void {
-    if (this.phase === 'open') {
+    if (this.phase === 'opening' || this.phase === 'open') {
       this.phase = 'closing';
       this.t = 0;
     }
@@ -34,27 +36,37 @@ export class DoorCycle {
 
     switch (this.phase) {
       case 'closed':
-        if (this.t >= DOOR_TIMING.closeMotionStartS) {
-          this.phase = 'opening';
-          events.push('open-chime');
-        }
+        // Closed door stays closed until requestOpen
         break;
       case 'opening':
-        if (this.t >= DOOR_TIMING.closeMotionStartS + DOOR_TIMING.closeMotionDurS) {
-          this.phase = 'open';
+        if (this.t === 0) {
+          events.push('open-chime');
+        }
+        if (this.t >= DOOR_TIMING.openMotionStartS && this.t - dt < DOOR_TIMING.openMotionStartS) {
           events.push('open-motion');
+        }
+        if (this.t >= DOOR_TIMING.openMotionStartS + DOOR_TIMING.openMotionDurS) {
+          this.phase = 'open';
+          events.push('opened');
         }
         break;
       case 'open':
-        if (this.t >= DOOR_TIMING.openMotionStartS + DOOR_TIMING.openMotionDurS) {
-          this.phase = 'closing';
-          events.push('close-chime');
-        }
+        // Open door stays open until requestClose
         break;
       case 'closing':
-        if (this.t >= DOOR_TIMING.openMotionStartS + DOOR_TIMING.openMotionDurS + DOOR_TIMING.closeLockDelayS) {
+        if (this.t === 0) {
+          events.push('close-chime');
+        }
+        if (this.t >= DOOR_TIMING.closeMotionStartS && this.t - dt < DOOR_TIMING.closeMotionStartS) {
+          events.push('close-motion');
+        }
+        if (this.t >= DOOR_TIMING.closeMotionStartS + DOOR_TIMING.closeMotionDurS && this.t - dt < DOOR_TIMING.closeMotionStartS + DOOR_TIMING.closeMotionDurS) {
+          events.push('close-seated');
+        }
+        if (this.t >= DOOR_TIMING.closeMotionStartS + DOOR_TIMING.closeMotionDurS + DOOR_TIMING.closeLockDelayS) {
           this.phase = 'closed';
-          events.push('close-motion', 'close-seated', 'close-locked');
+          this._locked = true;
+          events.push('close-locked');
         }
         break;
     }
@@ -63,7 +75,7 @@ export class DoorCycle {
   }
 
   get locked(): boolean {
-    return this.phase === 'closed';
+    return this._locked;
   }
 
   get tractionAllowed(): boolean {
