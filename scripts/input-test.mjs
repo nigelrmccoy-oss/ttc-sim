@@ -1,4 +1,21 @@
-import { mapPad, LEVER_RATE_PER_S } from './src/game/Input.ts';
+import * as esbuild from 'esbuild';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+async function load(rel) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ttc-sim-'));
+  const outfile = path.join(dir, 'm.mjs');
+  await esbuild.build({ entryPoints: [path.join(root, rel)], outfile, format: 'esm', platform: 'neutral', bundle: true, logLevel: 'silent' });
+  const mod = await import(pathToFileURL(outfile).href);
+  await rm(dir, { recursive: true, force: true });
+  return mod;
+}
+
+const { mapPad, LEVER_RATE_PER_S } = await load('src/game/Input.ts');
 
 function assert(condition, message) {
   if (!condition) {
