@@ -1,0 +1,46 @@
+{
+  "2": {
+    "stepM": 10,
+    "sections": [
+      {
+        "s0": 0,
+        "s1": null,
+        "kind": "open"
+      }
+    ],
+    "basis": "ESTIMATE no OSM data"
+  },
+  "4": {
+    "stepM": 10,
+    "sections": [
+      {
+        "s0": 0,
+        "s1": null,
+        "kind": "open"
+      }
+    ],
+    "basis": "ESTIMATE no OSM data"
+  },
+  "5": {
+    "stepM": 10,
+    "sections": [
+      {
+        "s0": 0,
+        "s1": null,
+        "kind": "open"
+      }
+    ],
+    "basis": "ESTIMATE no OSM data"
+  },
+  "6": {
+    "stepM": 10,
+    "sections": [
+      {
+        "s0": 0,
+        "s1": null,
+        "kind": "open"
+      }
+    ],
+    "basis": "ESTIMATE no OSM data"
+  }
+}
