@@ -8,12 +8,34 @@
  * - Contactors: clicks when lever changes from/to zero
  */
 
+/** Mix levels in dB (ESTIMATE, set by ear). TTC 97. */
+export const MIX = {
+  chimeDb: -6,        // chimes -6 dBFS peak
+  motorDb: -14,       // motor bus
+  rollingDb: -18,     // rolling bus
+  tunnelDb: 3,        // tunnel boost on the rolling bus
+  tunnelEchoDb: -12,  // slap-back echo level
+  tunnelEchoS: 0.06,  // slap-back delay 60 ms (no convolver)
+  duckDb: -6,         // chimes duck the motor by 6 dB
+  duckS: 1.0,         // for 1 s
+} as const;
+
+export function dbToGain(db: number): number {
+  return Math.pow(10, db / 20);
+}
+
 export class TrainAudio {
   private readonly context: AudioContext;
   private readonly masterGain: GainNode;
   private readonly tractionGain: GainNode;
   private readonly rollingGain: GainNode;
   private readonly contactorGain: GainNode;
+  private readonly compressor: DynamicsCompressorNode;
+  private readonly motorMix: GainNode;
+  private readonly rollingMix: GainNode;
+  private readonly chimeGain: GainNode;
+  private readonly tunnelEcho: DelayNode;
+  private readonly tunnelEchoGain: GainNode;
 
   private motorOsc1: OscillatorNode | null = null;
   private motorOsc2: OscillatorNode | null = null;
@@ -61,9 +83,34 @@ export class TrainAudio {
     this.rollingGain = ctx.createGain();
     this.contactorGain = ctx.createGain();
 
-    this.masterGain.connect(ctx.destination);
-    this.tractionGain.connect(this.masterGain);
-    this.rollingGain.connect(this.masterGain);
+    // Master bus: masterGain -> compressor -> destination (TTC 97).
+    this.compressor = ctx.createDynamicsCompressor();
+    this.masterGain.connect(this.compressor);
+    this.compressor.connect(ctx.destination);
+
+    this.motorMix = ctx.createGain();
+    this.motorMix.gain.value = dbToGain(MIX.motorDb);
+    this.tractionGain.connect(this.motorMix);
+    this.motorMix.connect(this.masterGain);
+
+    this.rollingMix = ctx.createGain();
+    this.rollingMix.gain.value = dbToGain(MIX.rollingDb);
+    this.rollingGain.connect(this.rollingMix);
+    this.rollingMix.connect(this.masterGain);
+
+    // Tunnel slap-back: rolling -> delay 60 ms -> -12 dB, opened only in tunnels.
+    this.tunnelEcho = ctx.createDelay(0.5);
+    this.tunnelEcho.delayTime.value = MIX.tunnelEchoS;
+    this.tunnelEchoGain = ctx.createGain();
+    this.tunnelEchoGain.gain.value = 0;
+    this.rollingGain.connect(this.tunnelEcho);
+    this.tunnelEcho.connect(this.tunnelEchoGain);
+    this.tunnelEchoGain.connect(this.masterGain);
+
+    this.chimeGain = ctx.createGain();
+    this.chimeGain.gain.value = dbToGain(MIX.chimeDb);
+    this.chimeGain.connect(this.masterGain);
+
     this.contactorGain.connect(this.masterGain);
 
     // Create brown-noise buffer for rolling sound
@@ -180,7 +227,10 @@ export class TrainAudio {
 
   private updateRolling(vMs: number, inTunnel: boolean, now: number): void {
     const ctx = this.context;
-    const rollingGain = vMs > 0.1 ? Math.min(1, vMs / 10) * (inTunnel ? 1.4125 : 1) : 0; // +3 dB in tunnel
+    const rollingGain = vMs > 0.1 ? Math.min(1, vMs / 10) : 0;
+    // Tunnel: +3 dB on the rolling bus plus the slap-back echo (TTC 97).
+    this.rollingMix.gain.setTargetAtTime(dbToGain(MIX.rollingDb + (inTunnel ? MIX.tunnelDb : 0)), now, 0.3);
+    this.tunnelEchoGain.gain.setTargetAtTime(inTunnel ? dbToGain(MIX.tunnelEchoDb) : 0, now, 0.3);
 
     // Create rolling sound node if needed
     if (!this.rollingNode || this.rollingNode.playbackRate.value === 0 && vMs > 0.1) {
@@ -334,6 +384,41 @@ export class TrainAudio {
     }
 
     return buffer;
+  }
+
+  /**
+   * Door chime (original synthesis): a two-tone electronic chime through the chime bus.
+   * Ducks the motor bus by 6 dB for 1 s.
+   */
+  chime(kind: 'open' | 'close' = 'close'): void {
+    if (!this.started || this.muted) return;
+    try {
+      const ctx = this.context;
+      const now = ctx.currentTime;
+      const tones = kind === 'open' ? [880, 1174.7] : [1174.7, 880]; // ESTIMATE pitches
+      tones.forEach((f, i) => {
+        const t0 = now + i * 0.18;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(0.5, t0 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35);
+        osc.connect(g);
+        g.connect(this.chimeGain);
+        osc.start(t0);
+        osc.stop(t0 + 0.4);
+      });
+      // Duck the motor by 6 dB, hold, then release over the rest of the 1 s.
+      const base = dbToGain(MIX.motorDb);
+      const m = this.motorMix.gain;
+      m.cancelScheduledValues(now);
+      m.setTargetAtTime(base * dbToGain(MIX.duckDb), now, 0.02);
+      m.setTargetAtTime(base, now + MIX.duckS * 0.7, 0.1);
+    } catch (e) {
+      // No audio device: stay silent rather than throw.
+    }
   }
 
   gong(strikes = 2): void {
