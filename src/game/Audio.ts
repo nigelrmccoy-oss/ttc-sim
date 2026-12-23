@@ -386,41 +386,6 @@ export class TrainAudio {
     return buffer;
   }
 
-  /**
-   * Door chime (original synthesis): a two-tone electronic chime through the chime bus.
-   * Ducks the motor bus by 6 dB for 1 s.
-   */
-  chime(kind: 'open' | 'close' = 'close'): void {
-    if (!this.started || this.muted) return;
-    try {
-      const ctx = this.context;
-      const now = ctx.currentTime;
-      const tones = kind === 'open' ? [880, 1174.7] : [1174.7, 880]; // ESTIMATE pitches
-      tones.forEach((f, i) => {
-        const t0 = now + i * 0.18;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f, t0);
-        g.gain.setValueAtTime(0, t0);
-        g.gain.linearRampToValueAtTime(0.5, t0 + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35);
-        osc.connect(g);
-        g.connect(this.chimeGain);
-        osc.start(t0);
-        osc.stop(t0 + 0.4);
-      });
-      // Duck the motor by 6 dB, hold, then release over the rest of the 1 s.
-      const base = dbToGain(MIX.motorDb);
-      const m = this.motorMix.gain;
-      m.cancelScheduledValues(now);
-      m.setTargetAtTime(base * dbToGain(MIX.duckDb), now, 0.02);
-      m.setTargetAtTime(base, now + MIX.duckS * 0.7, 0.1);
-    } catch (e) {
-      // No audio device: stay silent rather than throw.
-    }
-  }
-
   gong(strikes = 2): void {
     if (!this.started || this.muted) return;
 
@@ -490,7 +455,7 @@ export class TrainAudio {
       g.gain.linearRampToValueAtTime(level, at + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0001, at + ringS);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.chimeGain);
       osc.start(at);
       osc.stop(at + ringS + 0.05);
     }
@@ -501,6 +466,12 @@ export class TrainAudio {
     if (!this.started || this.muted) return;
     try {
       const now = this.context.currentTime;
+      // TTC 97: chimes go through the chime bus and duck the motor by 6 dB for 1 s.
+      const base = dbToGain(MIX.motorDb);
+      const m = this.motorMix.gain;
+      m.cancelScheduledValues(now);
+      m.setTargetAtTime(base * dbToGain(MIX.duckDb), now, 0.02);
+      m.setTargetAtTime(base, now + MIX.duckS * 0.7, 0.1);
       if (kind === 'open') {
         this.chimeNote(783.99, now, 0.65);
       } else {
@@ -528,7 +499,7 @@ export class TrainAudio {
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
       src.connect(lp);
       lp.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.chimeGain);
       src.start(now);
       src.stop(now + 0.16);
     } catch { /* audio unavailable */ }

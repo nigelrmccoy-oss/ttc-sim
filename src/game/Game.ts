@@ -18,6 +18,7 @@ import { DoorCycle } from './DoorCycle';
 import { BusBody, BusAudio, BUS_LENGTH_M } from './Bus';
 import { loadRouteIndex } from './Routes';
 import { showMenu, isNightPicked } from './Menu';
+import { Vehicles } from './Vehicles';
 
 /** Interface for cab gauge state */
 interface CabGaugeState {
@@ -501,6 +502,8 @@ export class Game {
     document.body.appendChild(overlay);
   }
   readonly audio = new TrainAudio();
+  // TTC 41: Blender vehicle models (optional GLBs; missing files keep the existing box/TR models).
+  private vehicles = new Vehicles();
 
   constructor(container: HTMLElement, data: GameData) {
     // Check if we should start in activity mode (could be passed via data or URL)
@@ -509,6 +512,7 @@ export class Game {
     if (activityId) {
       this.loadAndStartActivity(activityId);
     }
+    void this.loadVehicleModels();
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -688,6 +692,28 @@ export class Game {
     requestAnimationFrame(loop);
   }
 
+  /** TTC 41: reads ?car= and ?livery=, loads the model set for this mode. Line 1 keeps its TR models. */
+  private async loadVehicleModels(): Promise<void> {
+    try {
+      const q = new URLSearchParams(location.search);
+      const car = (q.get('car') ?? '').toLowerCase();
+      const livery = q.get('livery') === 'grt' ? 'grt' : 'ttc';
+      const mode = this._mode;
+      let choice: 'flexity' | 'clrv' | 'alrv' | 'pcc' | 'flexity_freedom' | 'citadis_spirit' | 'tr' | 't1' | 'nova_lfs' | 'xcelsior' | 'artic';
+      switch (mode) {
+        case 'streetcar': choice = car === 'clrv' || car === 'alrv' || car === 'pcc' ? car : 'flexity'; break;
+        case 'lrt': choice = car === 'citadis_spirit' || car === 'citadis' ? 'citadis_spirit' : 'flexity_freedom'; break;
+        case 'subway': choice = car === 't1' ? 't1' : 'tr'; break;
+        default: choice = car === 'xcelsior' || car === 'artic' ? car : 'nova_lfs'; break;
+      }
+      // Vehicles.load types choice as keyof VehicleChoice, but switches on the car names at runtime.
+      await this.vehicles.load(mode, choice as unknown as Parameters<Vehicles['load']>[1]);
+      this.vehicles.setLivery(livery);
+    } catch {
+      // Missing or unreadable model files: keep the existing models.
+    }
+  }
+
   private nextStation(headS: number): StationLayout | undefined {
     return this.layouts.find((l) => l.s1 > headS - STOP_TOLERANCE_M);
   }
@@ -850,13 +876,26 @@ export class Game {
 
   }
 
+  private bobLastT = 0;
+  private bobLastV = 0;
+  private lastExposureT = 0;
+
   private updateLights(headS: number): void {
+    // TTC 91: exposure lerps toward 1.4 in tunnels, 1.0 outside, time constant 1.5 s (ESTIMATE).
+    {
+      const tNow = performance.now();
+      const dtE = this.lastExposureT ? Math.min(0.1, (tNow - this.lastExposureT) / 1000) : 0;
+      this.lastExposureT = tNow;
+      const target = this.track.classAt(headS) === 'tunnel' ? 1.4 : 1.0;
+      const k = 1 - Math.exp(-dtE / 1.5);
+      this.renderer.toneMappingExposure += (target - this.renderer.toneMappingExposure) * k;
+    }
     const cam = this.camera.position;
     this.sun.position.copy(cam).addScaledVector(this.sunDir, 400);
     this.sun.target.position.copy(cam);
     const p = this.track.poseAt(headS + 0.5), a = this.track.poseAt(headS + 60);
     this.headlight.position.set(p.x, p.y + 1.4, p.z);
-    this.headlight.target.position.set(a.x, a.y + 0.5, a.z);
+    this.headlight.target.position.set(a.x, a.y, a.z); // TTC 91: target 60 m ahead at rail height
     // Inside tunnels, sky light is mostly blocked: dim the hemisphere fill.
     const inTunnel = this.track.classAt(headS) === 'tunnel' && this.cabView;
     let hemiTarget = inTunnel ? 0.3 : 0.9;
@@ -871,16 +910,24 @@ export class Game {
   }
 
   private updateCamera(headS: number): void {
-    const p = this.track.poseAt(headS + 0.4);
+    const p = this.track.poseAt(this.cabView && (this.cameraMode === 'cab' || this.cameraMode === 'chase') ? headS - 0.8 : headS + 0.4);
     if (this.cameraMode !== 'cab' && this.cameraMode !== 'chase') {
       this.cameraRig.updateCamera(this.camera, headS);
       if (this.cabGauges) this.cabGauges.setVisible(false);
       return;
     }
     if (this.cabView) {
-      // ESTIMATE: driver eye height ~2.6 m above rail, slightly left of centre.
-      const lat = -0.6;
-      this.camera.position.set(p.x - p.tz * lat, p.y + 2.6, p.z + p.tx * lat);
+      // ESTIMATE: driver eye height ~2.6 m above rail, 0.5 m left of centre, 0.8 m behind the nose (TTC 91).
+      const lat = -0.5;
+      // TTC 91: subtle head-bob, ±2 cm vertical, driven by |dv/dt| and speed; off when stopped.
+      const bobT = performance.now() / 1000;
+      const vNow = this.physics.state.v;
+      const bdt = Math.max(1e-3, (performance.now() - this.bobLastT) / 1000);
+      const acc = this.bobLastT ? Math.abs(vNow - this.bobLastV) / bdt : 0;
+      this.bobLastT = performance.now(); this.bobLastV = vNow;
+      const bobAmp = vNow < 0.1 ? 0 : 0.02 * Math.min(1, vNow / 15) * Math.min(1, 0.3 + acc / 1.2);
+      const bob = bobAmp * Math.sin(bobT * (6 + vNow * 0.4));
+      this.camera.position.set(p.x - p.tz * lat, p.y + 2.6 + bob, p.z + p.tx * lat);
       const ahead = this.track.poseAt(headS + 60);
       this.camera.lookAt(ahead.x - ahead.tz * lat * 0.3, ahead.y + 1.8, ahead.z + ahead.tx * lat * 0.3);
 
