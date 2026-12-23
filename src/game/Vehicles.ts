@@ -49,7 +49,16 @@ export class Vehicles {
           m.metalness = 0.35;
         }
       });
-      return { cab: gltf.scene };
+      const model: VehicleModel = { cab: gltf.scene, ...collectNodes(gltf.scene) };
+      if (key.startsWith('t1_')) {
+        // Line 2 T1: separate cab and mid car nodes when the GLB has them.
+        const cabNode = gltf.scene.getObjectByName('t1_cab');
+        const midNode = gltf.scene.getObjectByName('t1_mid');
+        if (cabNode) model.cab = cabNode;
+        if (midNode) model.mid = midNode;
+      }
+      this.applyLiveryTo(gltf.scene);
+      return model;
     } catch {
       return null;
     }
@@ -84,9 +93,8 @@ export class Vehicles {
         switch (choice as 'tr' | 't1') {
           case 'tr': model = await this.loadModel(key, 'tr_cab.glb'); break;
           case 't1': {
-            const cab = await this.loadModel('t1_cab', 't1_subway.glb');
-            const mid = await this.loadModel('t1_mid', 't1_subway.glb');
-            if (cab && mid) model = { ...cab, mid: mid.cab };
+            // One load of t1_subway.glb; loadModel picks out the t1_cab / t1_mid nodes when present.
+            model = await this.loadModel('t1_cab', 't1_subway.glb');
             break;
           }
         }
@@ -106,6 +114,21 @@ export class Vehicles {
     }
   }
 
+  /** Shows the chosen livery material (livery_ttc by default, livery_grt via ?livery=grt) and hides the other. */
+  private applyLiveryTo(root: THREE.Object3D): void {
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const names = mats.map((m) => (m && m.name ? m.name : ''));
+      if (!names.some((n) => n === 'livery_ttc' || n === 'livery_grt')) return;
+      const want = 'livery_' + this.livery;
+      // A mesh painted with only the other livery is hidden; shared meshes keep their material.
+      if (names.every((n) => n.startsWith('livery_') && n !== want)) mesh.visible = false;
+      else if (names.some((n) => n === want)) mesh.visible = true;
+    });
+  }
+
   /**
    * Gets a vehicle model instance. Returns null if not loaded or missing.
    */
@@ -119,8 +142,63 @@ export class Vehicles {
    */
   setLivery(livery: Livery = 'ttc'): void {
     this.livery = livery;
-    // In a real implementation, this would update material properties
-    // For now, just store the preference
+    for (const m of this.models.values()) {
+      this.applyLiveryTo(m.cab);
+      if (m.mid && m.mid !== m.cab) this.applyLiveryTo(m.mid);
+    }
+  }
+
+  /** Door animation: swings/slides every door_* node between closed and open. open = 0..1. */
+  setDoors(model: VehicleModel, open: number): void {
+    const t = Math.max(0, Math.min(1, open));
+    for (const root of [model.cab, model.mid]) {
+      if (!root) continue;
+      for (const name of model.doorNodes ?? []) {
+        const d = root.getObjectByName(name);
+        if (!d) continue;
+        if (d.userData.closedX === undefined) d.userData.closedX = d.position.x;
+        const dir = /(_l|left)/i.test(name) ? -1 : 1;
+        d.position.x = (d.userData.closedX as number) + dir * 0.8 * t; // ESTIMATE door travel 0.8 m
+      }
+    }
+  }
+
+  /** Spins wheel nodes by the distance rolled (metres) and wheel radius. */
+  spinWheels(model: VehicleModel, distanceM: number, radiusM = 0.33): void { // ESTIMATE wheel radius
+    for (const root of [model.cab, model.mid]) {
+      if (!root) continue;
+      for (const name of model.wheelNodes ?? []) {
+        const w = root.getObjectByName(name);
+        if (w) w.rotation.x += distanceM / radiusM;
+      }
+    }
+  }
+
+  /** Raises (up = true) or lowers the pantograph / trolley pole node. */
+  setCollector(model: VehicleModel, up: boolean): void {
+    for (const name of [model.pantographNode, model.trolleyPoleNode]) {
+      if (!name) continue;
+      const n = model.cab.getObjectByName(name);
+      if (n) n.rotation.x = up ? 0 : -0.35; // ESTIMATE lowered angle
+    }
+  }
+
+  /** ALRV: bends section_A / section_B about the articulation for the curve under the car. */
+  bendArticulation(model: VehicleModel, angleRad: number): void {
+    const a = model.cab.getObjectByName('section_A');
+    const b = model.cab.getObjectByName('section_B');
+    if (a && b) b.rotation.y = a.rotation.y + angleRad;
+  }
+
+  /** Bus variants: keep only the chosen variant node visible when the GLB contains several. */
+  static showBusVariant(root: THREE.Object3D, variant: string): void {
+    const all = ['lfs_diesel', 'lfs_hybrid', 'lfs_electric', 'xd40', 'xde40', 'xe40', 'lfs_artic', 'xde60'];
+    const present = all.filter((v) => root.getObjectByName(v));
+    if (present.length < 2 || !present.includes(variant)) return;
+    for (const v of present) {
+      const n = root.getObjectByName(v);
+      if (n) n.visible = v === variant;
+    }
   }
 
   /**
@@ -144,4 +222,20 @@ export class Vehicles {
     group.add(body);
     return group;
   }
+}
+
+/** Finds animatable node names: door_*, pantograph, trolley_pole and wheels. */
+function collectNodes(root: THREE.Object3D): Pick<VehicleModel, 'doorNodes' | 'pantographNode' | 'trolleyPoleNode' | 'wheelNodes'> {
+  const doorNodes: string[] = [];
+  const wheelNodes: string[] = [];
+  let pantographNode: string | undefined;
+  let trolleyPoleNode: string | undefined;
+  root.traverse((o) => {
+    const n = o.name || '';
+    if (/^door_/i.test(n)) doorNodes.push(n);
+    else if (/wheel/i.test(n)) wheelNodes.push(n);
+    if (!pantographNode && /^pantograph/i.test(n)) pantographNode = n;
+    if (!trolleyPoleNode && /^trolley_pole/i.test(n)) trolleyPoleNode = n;
+  });
+  return { doorNodes, pantographNode, trolleyPoleNode, wheelNodes };
 }

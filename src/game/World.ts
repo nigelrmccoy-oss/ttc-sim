@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Track, TRACK_GAUGE_M, TRACK_SPACING_M, type Station, type StationInfo } from './Track';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Track-local cross-section point: [lateral (+ = right of travel), height above rail top]. */
 export type XS = [number, number];
@@ -196,7 +197,67 @@ function speedBoardCanvas(limit: number): THREE.CanvasTexture {
   return t;
 }
 
-export interface WorldStats { chunks: number; tunnelM: number; boredM: number; viaductM: number; portals: number; speedBoards: number }
+export type SignalAspect = 'g' | 'r';
+
+/** Right box wall lateral at s (inner face). */
+function boxRightWallLat(track: Track, layouts: StationLayout[], s: number): number {
+  const stn = stationAt(layouts, s, 0);
+  if (stn && !stn.island) return PLATFORM_EDGE_OFFSET_M + SIDE_PLATFORM_WIDTH_M + 0.3;
+  return BOX_HALF_CLEAR_M;
+}
+
+/** Left box wall lateral at s (inner face, negative). */
+function boxLeftWallLat(track: Track, layouts: StationLayout[], s: number): number {
+  const o = otherTrackLat(track, layouts, s) ?? -TRACK_SPACING_M;
+  const stn = stationAt(layouts, s, 0);
+  if (stn && !stn.island) return o - PLATFORM_EDGE_OFFSET_M - SIDE_PLATFORM_WIDTH_M - 0.3;
+  return o - BOX_HALF_CLEAR_M;
+}
+
+/** Bored tunnel wall distance from the track centre at height y above rail (right side positive). */
+function boredWallLat(s: number, y: number): number {
+  void s;
+  const r = BORE_ID_M / 2, dy = y - BORE_AXIS_ABOVE_RAIL_M;
+  return Math.sqrt(Math.max(0.04, r * r - dy * dy)) - 0.05;
+}
+
+export interface WorldStats {
+  chunks: number; tunnelM: number; boredM: number; viaductM: number; portals: number; speedBoards: number;
+  /** TTC 92: platform edge strip, tactile band, edge-face stripe and ceiling fixtures were built. */
+  platformDetail: boolean;
+  /** TTC 93: number of generic wayside tunnel signal heads. */
+  signals: number;
+  /** TTC 93: set tunnel signal head i (0..signals-1, in chainage order) to green or red. Default green. */
+  setSignalAspect: (i: number, aspect: SignalAspect) => void;
+}
+
+// ---- TTC 92/93 polish dimensions (ESTIMATES) ----
+const EDGE_STRIP_M = 0.6;          // safety-yellow strip width from the platform edge
+const TACTILE_BAND_M = 0.6;        // tactile dome band, starting EDGE_STRIP_M inboard
+const CEILING_FIXTURE_M = 0.3;     // ceiling light fixture size
+const CEILING_FIXTURE_SPACING_M = 6;
+const TRAY_W_M = 0.4, TRAY_H_M = 0.1;
+const TRAY_LEVELS_M = [1.6, 2.3];   // two cable tray levels above rail
+const WALKWAY_LIP_H_M = 0.15, WALKWAY_LIP_W_M = 0.12;
+const TUNNEL_SIGNAL_SPACING_M = 400;
+
+/** Fine grid of raised domes for the tactile band (generic, no text). */
+function tactileTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#b9b4aa'; g.fillRect(0, 0, 64, 64);
+  for (let y = 8; y < 64; y += 16) for (let x = 8; x < 64; x += 16) {
+    const grd = g.createRadialGradient(x - 2, y - 2, 1, x, y, 6);
+    grd.addColorStop(0, '#f4f1ea'); grd.addColorStop(1, '#7d7970');
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLayout[], speed: {s0: number; s1: number; limitKmh: number}[] = []): WorldStats {
   const L = track.length;
@@ -213,7 +274,15 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
     wall: new THREE.MeshStandardMaterial({ color: 0x9b978e, roughness: 0.9, side: THREE.DoubleSide }),
     deck: new THREE.MeshStandardMaterial({ color: 0xa29e95, roughness: 0.85 }),
     platform: new THREE.MeshStandardMaterial({ color: 0xb9b4aa, roughness: 0.9, emissive: 0x3a3832 }),
-    edge: new THREE.MeshStandardMaterial({ color: 0xe8c51a, roughness: 0.8 }),
+    edge: new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.8 }), // safety yellow (TTC 92)
+    tactile: new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.95 }),
+    gapStripe: new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.9 }),
+    ceilingLight: new THREE.MeshStandardMaterial({ color: 0xfff6e0, emissive: 0xfff1cf, emissiveIntensity: 1.2 }),
+    tray: new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.7, metalness: 0.3 }),
+    walkway: new THREE.MeshStandardMaterial({ color: 0x77736b, roughness: 1 }),
+    signalHousing: new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.6 }),
+    signalGreen: new THREE.MeshStandardMaterial({ color: 0x0d3b1c, emissive: 0x22dd55, emissiveIntensity: 1.6 }),
+    signalRed: new THREE.MeshStandardMaterial({ color: 0x3b0d0d, emissive: 0xff2a1a, emissiveIntensity: 1.6 }),
     lamp: new THREE.MeshBasicMaterial({ color: 0xfff1cf }),
   };
   const add = (g: THREE.BufferGeometry, m: THREE.Material, cast = false) => {
@@ -227,7 +296,21 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
   const railXS = (c: number, side: number): XS[] => boxXS(Math.min(c + side * half, c + side * (half + 0.07)), Math.max(c + side * half, c + side * (half + 0.07)), -0.15, 0);
   const sleeper = new THREE.BoxGeometry(2.6, 0.17, 0.24);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-  const stats: WorldStats = { chunks: 0, tunnelM: 0, boredM: 0, viaductM: 0, portals: 0, speedBoards: 0 };
+  const stats: WorldStats = {
+    chunks: 0, tunnelM: 0, boredM: 0, viaductM: 0, portals: 0, speedBoards: 0,
+    platformDetail: false, signals: 0, setSignalAspect: () => {},
+  };
+  // Merge several swept pieces into one mesh (one draw call).
+  const addMerged = (geos: THREE.BufferGeometry[], m: THREE.Material, cast = false) => {
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    return merged ? add(merged, m, cast) : null;
+  };
+  const place = (mesh: THREE.Object3D, s: number, lat: number, y: number) => {
+    const p = track.poseAt(s);
+    mesh.position.set(p.x - p.tz * lat, p.y + y, p.z + p.tx * lat);
+    mesh.rotation.y = Math.atan2(p.tx, p.tz);
+  };
 
   // Runs of equal "kind" inside [a,b), sampled every 5 m.
   const runs = (a: number, b: number, kindAt: (s: number) => string) => {
@@ -243,6 +326,8 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
     if (c !== 'tunnel') return c;
     return track.constructionAt(s).startsWith('bored') && !stationAt(layouts, s, 20) ? 'bored' : 'box';
   };
+
+  const tunnelSignals: { s: number; k: string }[] = [];
 
   for (let c0 = 0; c0 < L; c0 += CHUNK_M) {
     const c1 = Math.min(L, c0 + CHUNK_M);
@@ -293,6 +378,24 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
           lamp.rotation.y = Math.atan2(p.tx, p.tz);
           scene.add(lamp);
         }
+        // Cable trays: two levels on the right wall (walkway side is the left, ESTIMATE).
+        for (const y of TRAY_LEVELS_M) {
+          add(sweep(track, r.s0, r.s1, (s) => {
+            const wall = r.k === 'bored' ? boredWallLat(s, y) : boxRightWallLat(track, layouts, s);
+            return boxXS(wall - TRAY_W_M, wall, y, y + TRAY_H_M);
+          }, 4, true), mats.tray);
+        }
+        // Raised walkway edge (lip) along the left wall at walkway height.
+        add(sweep(track, r.s0, r.s1, (s) => {
+          const wall = r.k === 'bored' ? -boredWallLat(s, 0.3) : boxLeftWallLat(track, layouts, s);
+          return boxXS(wall, wall + WALKWAY_LIP_W_M, -0.1, -0.1 + WALKWAY_LIP_H_M + 0.3);
+        }, 4, true), mats.walkway);
+        // Generic wayside signal heads every 400 m on the right, one InstancedMesh set per chunk.
+        const sigS: number[] = [];
+        for (let s = Math.ceil(r.s0 / TUNNEL_SIGNAL_SPACING_M) * TUNNEL_SIGNAL_SPACING_M; s < r.s1; s += TUNNEL_SIGNAL_SPACING_M) {
+          if (!stationAt(layouts, s, 10)) sigS.push(s);
+        }
+        if (sigS.length) tunnelSignals.push(...sigS.map((s) => ({ s, k: r.k })));
       }
     }
 
@@ -324,6 +427,51 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
       inst.receiveShadow = true;
       scene.add(inst);
     }
+  }
+
+  // Tunnel signal heads: housing and both lenses as three InstancedMeshes; aspect swaps lens visibility by scale.
+  tunnelSignals.sort((a, b) => a.s - b.s);
+  stats.signals = tunnelSignals.length;
+  if (tunnelSignals.length) {
+    const n = tunnelSignals.length;
+    const housing = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.6, 0.3), mats.signalHousing, n);
+    const green = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 10), mats.signalGreen, n);
+    const red = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 10), mats.signalRed, n);
+    const aspects: SignalAspect[] = tunnelSignals.map(() => 'g');
+    const lensQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+    const base: THREE.Matrix4[] = [];
+    tunnelSignals.forEach(({ s, k }, i) => {
+      const wall = k === 'bored' ? boredWallLat(s, 2.6) : boxRightWallLat(track, layouts, s);
+      const lat = wall - 0.12;
+      const p = track.poseAt(s);
+      q.setFromAxisAngle(up, Math.atan2(p.tx, p.tz));
+      const hm = new THREE.Matrix4().compose(v.set(p.x - p.tz * lat, p.y + 2.6, p.z + p.tx * lat), q, one);
+      base.push(hm);
+      housing.setMatrixAt(i, hm);
+      // Lenses face back toward oncoming trains (-tangent): cylinder axis along the track.
+      const lq = q.clone().multiply(lensQ);
+      const lp = new THREE.Vector3(p.x - p.tz * (lat - 0.12), p.y + 2.6, p.z + p.tx * (lat - 0.12));
+      green.setMatrixAt(i, new THREE.Matrix4().compose(lp.clone().add(new THREE.Vector3(0, 0.14, 0)), lq, one));
+      red.setMatrixAt(i, new THREE.Matrix4().compose(lp.clone().add(new THREE.Vector3(0, -0.14, 0)), lq, one));
+    });
+    const zero = new THREE.Vector3(0, 0, 0);
+    const applyAspect = (i: number) => {
+      const gm = new THREE.Matrix4(), rm = new THREE.Matrix4();
+      green.getMatrixAt(i, gm); red.getMatrixAt(i, rm);
+      const gp = new THREE.Vector3(), gq = new THREE.Quaternion(), rp = new THREE.Vector3(), rq = new THREE.Quaternion();
+      gm.decompose(gp, gq, new THREE.Vector3()); rm.decompose(rp, rq, new THREE.Vector3());
+      green.setMatrixAt(i, new THREE.Matrix4().compose(gp, gq, aspects[i] === 'g' ? one : zero));
+      red.setMatrixAt(i, new THREE.Matrix4().compose(rp, rq, aspects[i] === 'r' ? one : zero));
+    };
+    for (let i = 0; i < n; i++) applyAspect(i);
+    for (const m of [housing, green, red]) { m.computeBoundingSphere(); scene.add(m); }
+    stats.setSignalAspect = (i: number, aspect: SignalAspect) => {
+      if (!Number.isInteger(i) || i < 0 || i >= n || (aspect !== 'g' && aspect !== 'r')) return;
+      aspects[i] = aspect;
+      applyAspect(i);
+      green.instanceMatrix.needsUpdate = true;
+      red.instanceMatrix.needsUpdate = true;
+    };
   }
 
   // Portals: a headwall across the line with an opening the size of the box.
@@ -360,6 +508,47 @@ export function buildWorld(scene: THREE.Scene, track: Track, layouts: StationLay
     if (!l.island) { // the opposite side platform for the other track
       add(sweep(track, l.s0, l.s1, (s) => { const o = otherTrackLat(track, layouts, s) ?? -TRACK_SPACING_M; return boxXS(o - a - W, o - a, -0.6, PLATFORM_HEIGHT_M); }, 2, true), mats.platform, true);
     }
+    // TTC 92 platform detail. Edges facing a track, as [edge lateral, inward sign] (+1 = inward is +lat).
+    const edges: [number, number, ((s: number) => number) | null][] = [[sgn * a, sgn, null]];
+    if (l.island) {
+      edges[0] = [-a, -1, null]; // island lies on the left: its edge toward our track is at lat -a
+      edges.push([-b, 1, null]); // and its edge toward the other track at lat -b
+    } else edges.push([-a, 1, (s) => otherTrackLat(track, layouts, s) ?? -TRACK_SPACING_M]); // opposite platform edge at o - a
+    const H = PLATFORM_HEIGHT_M;
+    const strips: THREE.BufferGeometry[] = [], bands: THREE.BufferGeometry[] = [], faces: THREE.BufferGeometry[] = [];
+    for (const [e0, inward, off] of edges) {
+      const E = (s: number) => e0 + (off ? off(s) : 0);
+      const span = (d0: number, d1: number, y: number) => (s: number): XS[] => {
+        const e = E(s), x0 = e + inward * d0, x1 = e + inward * d1;
+        return [[Math.min(x0, x1), y], [Math.max(x0, x1), y]];
+      };
+      strips.push(sweep(track, l.s0, l.s1, span(0, EDGE_STRIP_M, H + 0.012), 2, false));
+      bands.push(sweep(track, l.s0, l.s1, span(EDGE_STRIP_M, EDGE_STRIP_M + TACTILE_BAND_M, H + 0.014), 2, false));
+      // Text-free "mind the gap" style stripe on the vertical platform edge face.
+      faces.push(sweep(track, l.s0, l.s1, (s): XS[] => { const e = E(s) - inward * 0.005; return [[e, H - 0.22], [e, H - 0.08]]; }, 2, false));
+    }
+    for (const g of strips) { g.computeVertexNormals(); }
+    addMerged(strips, mats.edge);
+    addMerged(bands, mats.tactile);
+    addMerged(faces, mats.gapStripe);
+    // Emissive ceiling fixtures every 6 m, one InstancedMesh per station (underground stations only).
+    if (track.classAt((l.s0 + l.s1) / 2) === 'tunnel') {
+      const fs: number[] = [];
+      for (let s = l.s0 + 3; s <= l.s1 - 2; s += CEILING_FIXTURE_SPACING_M) fs.push(s);
+      if (fs.length) {
+        const fx = new THREE.InstancedMesh(new THREE.BoxGeometry(CEILING_FIXTURE_M, 0.06, 1.2), mats.ceilingLight, fs.length);
+        fs.forEach((s, i) => {
+          const o = otherTrackLat(track, layouts, s);
+          const lat = l.island ? (o ?? -TRACK_SPACING_M) / 2 : sgn * (a + W / 2);
+          const m = new THREE.Mesh();
+          place(m, s, lat, STATION_ROOF_M - 0.05);
+          fx.setMatrixAt(i, m.matrix.compose(m.position, m.quaternion, one));
+        });
+        fx.computeBoundingSphere();
+        scene.add(fx);
+      }
+    }
+    stats.platformDetail = true;
     // Big, high-contrast name signs every ~30 m, readable from the cab at ~150 m (ESTIMATE layout).
     const tex = signCanvas(l.st.name);
     const signMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.FrontSide });
