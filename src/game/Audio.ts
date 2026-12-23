@@ -389,4 +389,63 @@ export class TrainAudio {
       });
     }
   }
+
+  // ---- TTC 13: door chime and door thud (original synthesis, never sampled) ----
+  // Note choice follows public descriptions of the door-close tones (see DoorCycle.ts header).
+
+  /** One chime note: sine plus a soft triangle, 8 ms attack, exponential decay. */
+  private chimeNote(freq: number, at: number, ringS: number): void {
+    const ctx = this.context;
+    for (const [type, level] of [['sine', 0.16], ['triangle', 0.05]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, at);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.linearRampToValueAtTime(level, at + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + ringS);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(at);
+      osc.stop(at + ringS + 0.05);
+    }
+  }
+
+  /** Door chime. Open: single G5 for 0.65 s. Close: G5-E5-C5, 0.30 s apart, 0.72 s ring (last 0.95 s). */
+  chime(kind: 'open' | 'close'): void {
+    if (!this.started || this.muted) return;
+    try {
+      const now = this.context.currentTime;
+      if (kind === 'open') {
+        this.chimeNote(783.99, now, 0.65);
+      } else {
+        this.chimeNote(783.99, now, 0.72);
+        this.chimeNote(659.26, now + 0.3, 0.72);
+        this.chimeNote(523.25, now + 0.6, 0.95);
+      }
+    } catch { /* audio unavailable */ }
+  }
+
+  /** Short low-passed noise burst for 'close-seated'. */
+  thud(): void {
+    if (!this.started || this.muted) return;
+    try {
+      const ctx = this.context;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.rollingBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 220;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.35, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.masterGain);
+      src.start(now);
+      src.stop(now + 0.16);
+    } catch { /* audio unavailable */ }
+  }
 }

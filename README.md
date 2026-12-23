@@ -51,16 +51,24 @@ Generated data: `public/data/line1_profile.json` is git-ignored and rebuilt by `
 
 ## Controls
 
-| Input | Action |
-|---|---|
-| W / ↑ (hold) | move controller toward full power |
-| S / ↓ (hold) | move controller toward full service brake |
-| X | coast (controller to zero) |
-| Space | toggle emergency brake |
-| C | toggle cab / chase camera |
-| O | open doors |
-| K | close and lock doors |
-| Gamepad RT / LT | power / brake (stub, standard mapping; overrides keyboard while pressed) |
+| Keyboard | Xbox | Action |
+|---|---|---|
+| W / ↑ (hold) | RT | move controller toward full power |
+| S / ↓ (hold) | LT | move controller toward full service brake |
+| X | A | coast (controller to zero) |
+| Space | B | toggle emergency brake |
+| — | left stick Y / D-pad | notch the controller |
+| C | Y | cycle camera (cab, chase, platform, passenger, free) |
+| 1-5 | — | pick camera: 1 cab, 2 chase, 3 platform, 4 passenger, 5 free |
+| O | X | open doors (only stopped with the whole train at a platform) |
+| K | LB | close and lock doors |
+| M | View | mute / unmute sound |
+| P | — | cycle weather: clear, rain, snow |
+| Shift+M | — | open the mode and route menu (or start with `?menu=1`) |
+| H | — | show / hide the help text |
+
+Start on another route with `?route=<short>` (for example `?route=29` for a bus route, when route data is baked).
+Bus propulsion: `?bus=diesel`, `?bus=hybrid` or `?bus=electric`. Night: `?night=1`.
 
 The HUD shows speed, the line speed limit, controller position, acceleration, grade (% and ‰),
 the structure type and rail elevation, distance to the next station's stop mark (far end of the

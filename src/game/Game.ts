@@ -12,6 +12,12 @@ import { Atc, type AtcState } from './Atc';
 import { TrainAudio } from './Audio';
 import { samplePower, type SubstationSite, type PowerSample } from './TractionPower';
 import { ACTIVITIES } from './Activities';
+import { CameraRig, type CameraMode } from './Cameras';
+import { Weather } from './Weather';
+import { DoorCycle } from './DoorCycle';
+import { BusBody, BusAudio, BUS_LENGTH_M } from './Bus';
+import { loadRouteIndex } from './Routes';
+import { showMenu, isNightPicked } from './Menu';
 
 /** Interface for cab gauge state */
 interface CabGaugeState {
@@ -294,6 +300,9 @@ export interface SimDebug {
   power?: PowerSample;
   photorealStatus?: PhotorealStatus;
   audio?: { started: boolean; muted: boolean };
+  doors?: string;
+  camera?: string;
+  weather?: string;
 }
 
 export interface ActivityState {
@@ -349,6 +358,26 @@ export class Game {
   private _mode: 'subway' | 'lrt' | 'streetcar' | 'bus' = 'subway';
   private lineSpeedKmh: number = LINE_SPEED_KMH;
   private activityState: ActivityState | null = null;
+  // TTC TS3b cameras
+  private cameraRig: CameraRig;
+  private cameraMode: CameraMode = 'cab';
+  private cameraLabel: HTMLDivElement | null = null;
+  private cameraLabelTimer = 0;
+  // TTC TS5b weather
+  private weather = new Weather();
+  private weatherPreset = 0; // 0 clear, 1 rain, 2 snow
+  private night = false;
+  // TTC 13 doors
+  private doors = new DoorCycle();
+  private doorOpenReq = false;
+  private doorCloseReq = false;
+  private doorPhaseSeen: string = 'closed';
+  // TTC 40 bus mode
+  private bus: BusBody | null = null;
+  private busAudio: BusAudio | null = null;
+  private busWasAtStop = false;
+  // TTC 90 help
+  private helpTimer = 0;
 
   get mode(): 'subway' | 'lrt' | 'streetcar' | 'bus' {
     return this._mode;
@@ -491,6 +520,8 @@ export class Game {
 
     this.track = new Track(data.line.track, data.profile);
     this.layouts = layoutStations(data.line.stations, data.stations);
+    this.cameraRig = new CameraRig({ track: this.track });
+    for (let i = 0; i < 5 && this.cameraRig.mode !== 'cab'; i++) this.cameraRig.next();
     const first = data.line.stations[0];
     // ESTIMATE: mode-specific consist lengths and line speeds
     this._mode = data.mode || 'subway';
@@ -567,6 +598,7 @@ export class Game {
       ].filter(Boolean).join(' · ');
     }
     this.scene.add(this.train.group);
+    if (this._mode === 'bus') this.setupBus();
     this.train.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
     // Initialize cab gauges
@@ -608,7 +640,24 @@ export class Game {
         this.trackMonitorVisible = !this.trackMonitorVisible;
         this.updateTrackMonitor();
       }
+      // TTC TS3b: keys 1-5 pick a camera mode
+      const camIdx = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
+      if (camIdx >= 0) {
+        const want: CameraMode[] = ['cab', 'chase', 'platform', 'passenger', 'free'];
+        for (let i = 0; i < 5 && this.cameraRig.mode !== want[camIdx]; i++) this.cameraRig.next();
+        this.setCameraMode(this.cameraRig.mode);
+      }
+      // TTC TS5b: P cycles weather (W is the power lever)
+      if (e.code === 'KeyP') this.cycleWeather();
+      // TTC 13: doors
+      if (e.code === 'KeyO') this.doorOpenReq = true;
+      if (e.code === 'KeyK') this.doorCloseReq = true;
+      // TTC 90: H toggles help
+      if (e.code === 'KeyH') this.toggleHelp();
+      // TTC 34: Shift+M opens the route menu (plain M stays mute, used by the smoke test)
+      if (e.code === 'KeyM' && e.shiftKey) void this.openRouteMenu();
     });
+    window.setTimeout(() => this.setHelpVisible(false), 10000);
     this.resize();
   }
 
@@ -647,7 +696,18 @@ export class Game {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.input.update(dt);
-    if (this.input.consumeCameraToggle()) this.cabView = !this.cabView;
+    if (this.input.consumeCameraToggle()) {
+      this.setCameraMode(this.cameraRig.next());
+    }
+    // TTC 26: gamepad X / LB / View act like O / K / M
+    if (this.input.consumeDoorsOpen()) this.doorOpenReq = true;
+    if (this.input.consumeDoorsClose()) this.doorCloseReq = true;
+    if (this.input.consumeMute()) {
+      this.audio.started = true;
+      this.audio.muted = !this.audio.muted;
+      this.busAudio?.setMuted(this.audio.muted);
+    }
+    this.updateDoors(dt);
     // Check for photoreal mode toggle (could be bound to a key or UI)
     // Photoreal toggle is not yet implemented in Input class, skip for now
     // if (this.input.consumePhotorealToggle()) {
@@ -655,6 +715,8 @@ export class Game {
     //   this.updatePhotorealVisibility();
     // }
     this.physics.lever = this.input.lever;
+    // TTC 13: traction interlock while doors are not closed and locked
+    if (!this.doors.tractionAllowed) this.physics.lever = Math.min(this.physics.lever, 0);
     this.physics.emergency = this.input.emergency;
     this.acc += dt;
     while (this.acc >= FIXED_DT) {
@@ -677,6 +739,12 @@ export class Game {
         this.debug.power = powerSample;
       }
 
+      // TTC TS5b: weather adhesion on open/bridge sections, traction only (powerScale).
+      {
+        const wx = this.weather.getSectionWeatherEffects(this.track.classAt(this.physics.state.s));
+        if (this.substations) this.physics.powerScale *= wx.adhesionFactor;
+        else this.physics.powerScale = wx.adhesionFactor;
+      }
       this.physics.step(FIXED_DT);
       this.acc -= FIXED_DT;
     }
@@ -691,10 +759,13 @@ export class Game {
     }
     const st = this.physics.state;
     if (st.s >= this.track.length) { st.s = this.track.length; st.v = 0; st.aCmd = 0; }
+    if (this.bus && st.v > 60 / 3.6) st.v = 60 / 3.6; // TTC 40: bus max 60 km/h (ESTIMATE)
 
-    this.train.place(this.track, st.s);
+    if (this.bus) this.updateBus(st.s, dt);
+    else this.train.place(this.track, st.s);
     this.updateCamera(st.s);
     this.updateLights(st.s);
+    this.updateWeatherVisuals(st.s);
     this.imageryT += dt;
     if (this.terrain && this.imageryT > 0.5) { this.imageryT = 0; this.terrain.updateImagery(this.camera.position); }
 
@@ -706,7 +777,7 @@ export class Game {
         lever: this.physics.lever,
         emergency: this.physics.emergency,
         powerScale: this.physics.powerScale || 1,
-        doorsOpen: false // ESTIMATE: door status not yet implemented
+        doorsOpen: this.doors.phase !== 'closed',
       });
     }
 
@@ -773,6 +844,10 @@ export class Game {
       atc: this.atc ? this.atc.update(this.physics.state.s, kmh(this.physics.state.v)) : undefined,
       audio: { started: this.audio.started, muted: this.audio.muted },
     });
+    this.debug.doors = this.doors.phase + (this.doors.locked ? ' locked' : '');
+    this.debug.camera = this.cameraMode;
+    this.debug.weather = ['clear', 'rain', 'snow'][this.weatherPreset];
+
   }
 
   private updateLights(headS: number): void {
@@ -784,13 +859,24 @@ export class Game {
     this.headlight.target.position.set(a.x, a.y + 0.5, a.z);
     // Inside tunnels, sky light is mostly blocked: dim the hemisphere fill.
     const inTunnel = this.track.classAt(headS) === 'tunnel' && this.cabView;
-    this.hemi.intensity += ((inTunnel ? 0.3 : 0.9) - this.hemi.intensity) * 0.05;
+    let hemiTarget = inTunnel ? 0.3 : 0.9;
+    if (this.night && this.track.classAt(headS) !== 'tunnel') {
+      const lt = this.weather.getLighting();
+      hemiTarget = 0.9 * Math.max(0.15, lt.ambient[1] / 0.4);
+      this.sun.intensity += (2.6 * Math.max(0.1, lt.directional[1]) - this.sun.intensity) * 0.05;
+    }
+    this.hemi.intensity += (hemiTarget - this.hemi.intensity) * 0.05;
     // Headlights only matter underground; outdoors they would just paint a hot spot on the ballast.
     this.headlight.intensity += ((this.track.classAt(headS) === 'tunnel' ? 120 : 0) - this.headlight.intensity) * 0.05;
   }
 
   private updateCamera(headS: number): void {
     const p = this.track.poseAt(headS + 0.4);
+    if (this.cameraMode !== 'cab' && this.cameraMode !== 'chase') {
+      this.cameraRig.updateCamera(this.camera, headS);
+      if (this.cabGauges) this.cabGauges.setVisible(false);
+      return;
+    }
     if (this.cabView) {
       // ESTIMATE: driver eye height ~2.6 m above rail, slightly left of centre.
       const lat = -0.6;
@@ -901,7 +987,7 @@ export class Game {
       }
     }
 
-    lines.textContent = [
+    const hudRows = [
       `Limit ${this.lineSpeedKmh} km/h (estimate)`,
       atcTxt,
       `Controller: ${leverTxt}`,
@@ -915,7 +1001,16 @@ export class Game {
       `Chainage ${(st.s / 1000).toFixed(3)} / ${(this.track.length / 1000).toFixed(2)} km`,
       photorealTxt,
       audioTxt,
-    ].join('\n');
+      `Weather: ${['clear', 'rain', 'snow'][this.weatherPreset]}${this.night ? ' · night' : ''} (P)`,
+    ];
+    // TTC 90: fixed rows by id
+    const setRow = (id: string, text: string) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+    setRow('hud-atc', atcTxt || `Limit ${this.lineSpeedKmh} km/h`);
+    setRow('hud-next', stationTxt);
+    setRow('hud-grade', gradeTxt);
+    setRow('hud-section', `${this.track.constructionAt(st.s)} · rail ${this.track.railAt(st.s).toFixed(1)} m`);
+    setRow('hud-power', `${leverTxt} · ${powerTxt}`);
+    lines.textContent = hudRows.join('\n');
     if (panel) {
       const inf = ns?.info;
       if (ns && d < STATION_INFO_RANGE_M && d > -STOP_TOLERANCE_M - 1) {
@@ -1063,5 +1158,148 @@ export class Game {
     } else {
       console.log('Photoreal mode disabled - showing fake buildings and terrain');
     }
+  }
+
+  // ---------------- TTC TS3b camera modes ----------------
+  private setCameraMode(mode: CameraMode): void {
+    this.cameraMode = mode;
+    this.cabView = mode === 'cab';
+    if (!this.cameraLabel) {
+      const el = document.createElement('div');
+      el.id = 'camera-mode';
+      el.style.cssText = 'position:absolute;left:50%;top:14px;transform:translateX(-50%);padding:6px 14px;background:rgba(10,12,16,.8);color:#eef3f8;border-radius:6px;font:600 15px system-ui,sans-serif;pointer-events:none;display:none;z-index:20;';
+      document.body.appendChild(el);
+      this.cameraLabel = el;
+    }
+    const names: Record<CameraMode, string> = { cab: 'Cab camera', chase: 'Chase camera', platform: 'Platform camera', passenger: 'Passenger camera', free: 'Free camera' };
+    this.cameraLabel.textContent = `${names[mode]}  (C or 1-5)`;
+    this.cameraLabel.style.display = 'block';
+    window.clearTimeout(this.cameraLabelTimer);
+    this.cameraLabelTimer = window.setTimeout(() => { if (this.cameraLabel) this.cameraLabel.style.display = 'none'; }, 2000);
+  }
+
+  // ---------------- TTC TS5b weather ----------------
+  private cycleWeather(): void {
+    this.weatherPreset = (this.weatherPreset + 1) % 3;
+    if (this.weatherPreset === 0) this.weather.setWeather(0, 0);
+    else if (this.weatherPreset === 1) this.weather.setWeather(0.8, 0);
+    else this.weather.setWeather(0, 0.8);
+  }
+
+  /** Night from the menu toggle (localStorage) or ?night=1. */
+  setNight(on: boolean): void {
+    this.night = on;
+    this.weather.setTimeOfDay(on ? 0 : 0.5);
+  }
+
+  private updateWeatherVisuals(headS: number): void {
+    const section = this.track.classAt(headS);
+    const fog = this.scene.fog;
+    if (fog && fog instanceof THREE.FogExp2) {
+      if (section !== 'tunnel' && this.weatherPreset !== 0) {
+        const fx = this.weather.getSectionWeatherEffects(section);
+        fog.density = 1.9 / Math.max(20, fx.fogDistance); // ESTIMATE: density ~ 1.9 / visibility
+      } else {
+        fog.density = 0.00042; // default, unchanged in clear weather and tunnels
+      }
+    }
+  }
+
+  // ---------------- TTC 13 doors ----------------
+  private consistLength(): number {
+    return this._mode === 'subway' ? CONSIST_LENGTH_M : this._mode === 'lrt' ? 61 : this._mode === 'streetcar' ? 30.2 : BUS_LENGTH_M;
+  }
+
+  private canOpenDoors(): boolean {
+    const st = this.physics.state;
+    const len = this.consistLength();
+    if (st.v >= 0.1) return false;
+    return this.layouts.some((l) => st.s - len >= l.s0 - 2 && st.s <= l.s1 + 2);
+  }
+
+  private updateDoors(dt: number): void {
+    if (this.doorOpenReq) {
+      this.doorOpenReq = false;
+      if (this.doors.requestOpen(this.canOpenDoors()) && this.bus) { this.bus.requestDoorsOpen(); this.busAudio?.doorBeep(); }
+    }
+    if (this.doorCloseReq) {
+      this.doorCloseReq = false;
+      const wasOpen = this.doors.phase === 'open' || this.doors.phase === 'opening';
+      this.doors.requestClose();
+      if (wasOpen && this.bus) { this.bus.requestDoorsClose(); this.busAudio?.doorBeep(); }
+    }
+    const before = this.doorPhaseSeen;
+    const events = this.doors.update(dt);
+    const after = this.doors.phase;
+    this.doorPhaseSeen = after;
+    if (!this.bus) {
+      // DoorCycle adds t before testing t === 0, so detect chime moments from phase changes.
+      if (events.includes('open-chime') || (before === 'closed' && after === 'opening')) this.audio.chime('open');
+      if (events.includes('close-chime') || (before !== 'closing' && after === 'closing')) this.audio.chime('close');
+      if (events.includes('close-seated')) this.audio.thud();
+    }
+    if (events.includes('close-locked')) this.input.rumble('doors');
+    const el = document.getElementById('doors');
+    if (el) {
+      const txt = after === 'open' || after === 'opening' ? 'DOORS OPEN' : after === 'closing' ? 'DOORS CLOSING' : '';
+      if (el.textContent !== txt) el.textContent = txt;
+    }
+  }
+
+  // ---------------- TTC 40 bus mode ----------------
+  private setupBus(): void {
+    this.bus = new BusBody();
+    this.busAudio = new BusAudio();
+    this.scene.add(this.bus.group);
+    this.train.group.visible = false;
+    // No rails or third rail in bus mode: hide rail-coloured meshes built by the world.
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if ((o as THREE.Mesh).isMesh && m && !Array.isArray(m) && m.color && m.color.getHex() === 0x9ea3a8 && m.metalness === 0.85) o.visible = false;
+    });
+    const startBus = () => this.busAudio?.start();
+    window.addEventListener('keydown', startBus, { once: true });
+    window.addEventListener('pointerdown', startBus, { once: true });
+  }
+
+  private updateBus(headS: number, dt: number): void {
+    if (!this.bus) return;
+    // Bus motion limits (ESTIMATE): cap traction and braking through the shared lever model.
+    this.bus.place(this.track, headS);
+    const st = this.physics.state;
+    const atStop = st.v < 0.1 && this.layouts.some((l) => headS >= l.s0 - 2 && headS <= l.s1 + 15);
+    this.bus.update(dt, atStop || this.bus.kneeling && st.v < 0.1);
+    this.busWasAtStop = atStop;
+    if (this.busAudio) {
+      this.busAudio.setMuted(this.audio.muted);
+      this.busAudio.update(st.v, this.physics.lever);
+    }
+  }
+
+  // ---------------- TTC 90 help ----------------
+  private setHelpVisible(v: boolean): void {
+    const help = document.getElementById('help');
+    if (help) help.style.display = v ? '' : 'none';
+  }
+
+  private toggleHelp(): void {
+    const help = document.getElementById('help');
+    if (!help) return;
+    window.clearTimeout(this.helpTimer);
+    this.setHelpVisible(help.style.display === 'none');
+  }
+
+  // ---------------- TTC 34 route menu ----------------
+  private async openRouteMenu(): Promise<void> {
+    if (document.getElementById('route-menu')) return;
+    const pick = await showMenu(await loadRouteIndex());
+    if (!pick) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('menu');
+    if (pick.short === '1') url.searchParams.delete('route');
+    else url.searchParams.set('route', pick.short);
+    if (pick.dir) url.searchParams.set('dir', String(pick.dir));
+    url.searchParams.set('night', isNightPicked() ? '1' : '0');
+    window.location.href = url.toString();
   }
 }

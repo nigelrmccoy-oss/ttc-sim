@@ -9,6 +9,12 @@
     <div id="app"></div>
     <div id="hud">
       <div id="hud-speed"><span id="spd">0</span><small> km/h</small></div>
+      <div id="hud-atc" class="hud-atc"></div>
+      <div class="hud-row"><span class="hud-label">Next</span><span id="hud-next"></span></div>
+      <div class="hud-row"><span class="hud-label">Grade</span><span id="hud-grade"></span></div>
+      <div class="hud-row"><span class="hud-label">Section</span><span id="hud-section"></span></div>
+      <div class="hud-row"><span class="hud-label">Power</span><span id="hud-power"></span></div>
+      <div class="hud-row"><span class="hud-label">Doors</span><span id="doors"></span></div>
       <div id="hud-lines"></div>
       <label id="photoreal-toggle" class="hud-toggle">
         <input type="checkbox" id="photoreal-3d-scenery" />
@@ -20,7 +26,8 @@
       <span id="photoreal-attribution" style="display: none;">Imagery ©2023 Google, Cesium ion</span>
     </div>
     <div id="help">
-      W / ↑ power &nbsp; S / ↓ brake &nbsp; X coast &nbsp; Space emergency &nbsp; C camera &nbsp; Gamepad: RT power, LT brake
+      W / ↑ power &nbsp; S / ↓ brake &nbsp; X coast &nbsp; Space emergency &nbsp; C camera &nbsp; O/K doors · M mute · P weather · 1-5 cameras · Shift+M routes · H help<br />
+      Xbox: RT/LT power/brake, A coast, B emergency, Y camera, X/LB doors, View mute
       <br /><small>Unofficial fan project. Not affiliated with or endorsed by the Toronto Transit Commission.</small>
     </div>
     <script type="module" src="/src/main.ts"></script>

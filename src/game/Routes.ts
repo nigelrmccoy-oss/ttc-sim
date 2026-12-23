@@ -1,6 +1,6 @@
-type Mode = 'subway' | 'lrt' | 'streetcar' | 'bus';
+export type Mode = 'subway' | 'lrt' | 'streetcar' | 'bus';
 
-interface RouteIndexEntry {
+export interface RouteIndexEntry {
   short: string;
   dir: number;
   mode: Mode;
@@ -16,7 +16,7 @@ interface LineData {
   stations: { name: string; osmStopNode: number; osmPlatformWay: null; chainageM: number; stopOffsetM: number; platformLengthM: number; platformStartM: null; platformEndM: null; platformSideEstimate: string }[];
 }
 
-async function loadRouteIndex(): Promise<RouteIndexEntry[]> {
+export async function loadRouteIndex(): Promise<RouteIndexEntry[]> {
   try {
     const res = await fetch('./data/network/routes.json');
     if (!res.ok) throw new Error(`Failed to load route index: HTTP ${res.status}`);
@@ -27,7 +27,7 @@ async function loadRouteIndex(): Promise<RouteIndexEntry[]> {
   }
 }
 
-async function loadRoute(short: string, dir = 0): Promise<{ mode: Mode; line: LineData; stops: { name: string; chainageM: number }[]; headwayMin: number | null }> {
+export async function loadRoute(short: string, dir = 0): Promise<{ mode: Mode; line: LineData; stops: { name: string; chainageM: number }[]; headwayMin: number | null }> {
   const routeFile = `./data/routes/${short}.json`;
   try {
     const res = await fetch(routeFile);
