@@ -910,7 +910,7 @@ export class Game {
   }
 
   private updateCamera(headS: number): void {
-    const p = this.track.poseAt(this.cabView && (this.cameraMode === 'cab' || this.cameraMode === 'chase') ? headS - 0.8 : headS + 0.4);
+    const p = this.track.poseAt(this.cabView && this.cameraMode === 'cab' ? headS + 0.45 : (this.cabView && this.cameraMode === 'chase' ? headS - 0.8 : headS + 0.4));
     if (this.cameraMode !== 'cab' && this.cameraMode !== 'chase') {
       this.cameraRig.updateCamera(this.camera, headS);
       if (this.cabGauges) this.cabGauges.setVisible(false);
@@ -927,7 +927,7 @@ export class Game {
       this.bobLastT = performance.now(); this.bobLastV = vNow;
       const bobAmp = vNow < 0.1 ? 0 : 0.02 * Math.min(1, vNow / 15) * Math.min(1, 0.3 + acc / 1.2);
       const bob = bobAmp * Math.sin(bobT * (6 + vNow * 0.4));
-      this.camera.position.set(p.x - p.tz * lat, p.y + 2.6 + bob, p.z + p.tx * lat);
+      this.camera.position.set(p.x - p.tz * lat, p.y + 2.15 + bob, p.z + p.tx * lat);
       const ahead = this.track.poseAt(headS + 60);
       this.camera.lookAt(ahead.x - ahead.tz * lat * 0.3, ahead.y + 1.8, ahead.z + ahead.tx * lat * 0.3);
 
