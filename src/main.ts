@@ -65,7 +65,7 @@ async function boot(): Promise<void> {
     fetch('./data/terrain/terrain.bin').then((r) => (r.ok ? r.arrayBuffer() : null)),
     json<GameData['imagery']>('./imagery/index.json', false).catch(() => null), // optional: baked locally, not in git
     json<GameData['corridor']>('./data/corridor.json', false),
-    json<SubstationSite[]>('./data/line1_substations.json', false).catch(() => null), // optional: no data file yet
+    json<SubstationSite[] | { sites?: SubstationSite[] }>('./data/line1_substations.json', false).then((r) => (Array.isArray(r) ? r : r?.sites ?? null)).catch(() => null),
   ]);
   data = {
     line, profile, stations: stations?.stations ?? [],
