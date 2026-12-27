@@ -1,7 +1,7 @@
 {
   "name": "ttc-sim",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Unofficial Toronto subway driving sim (fan project, not affiliated with the TTC)",
   "scripts": {

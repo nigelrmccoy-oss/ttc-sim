@@ -144,26 +144,16 @@ export class CameraRig {
   }
 
   private updatePassengerView(camera: THREE.PerspectiveCamera, trainPositionM: number): void {
-    // Position in the middle car of the train
-    const middleCarM = trainPositionM + this.trainLengthM / 2;
-    const carPose = this.track.poseAt(middleCarM);
-
-    // Offset to be inside the car (slightly offset from center)
-    const offsetX = carPose.tx * -1 + carPose.tz * 0.5;
-    const offsetZ = carPose.tz * -1 - carPose.tx * 0.5;
-
-    camera.position.set(
-      carPose.x + offsetX,
-      carPose.y + 1.2, // Seating height
-      carPose.z + offsetZ
-    );
-
-    // Look forward along the track
-    camera.lookAt(
-      carPose.x + carPose.tx * 10,
-      carPose.y + 1.2,
-      carPose.z + carPose.tz * 10
-    );
+    // Stand just ahead of the nose, on the centreline, at standing passenger eye height.
+    // The old spot was 1.2 m above rail and 0.5 m toward the platform, low enough that a
+    // nearby station name sign filled the upper-left sky as a black slab.
+    // The car body and windows are opaque and double-sided, so an interior seat cannot see out.
+    const aheadM = trainPositionM + 3.2;
+    const pose = this.track.poseAt(aheadM);
+    const eyeM = 2.45; // ESTIMATE: standing eye height, floor 1.05 m + ~1.4 m
+    camera.position.set(pose.x, pose.y + eyeM, pose.z);
+    const look = this.track.poseAt(aheadM + 18);
+    camera.lookAt(look.x, look.y + eyeM - 0.15, look.z);
   }
 
   private updateFreeOrbitView(camera: THREE.PerspectiveCamera, trainPositionM: number): void {

@@ -1056,8 +1056,9 @@ export class Game {
     // TTC 90: fixed rows by id
     const setRow = (id: string, text: string) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
     setRow('hud-atc', atcTxt || `Limit ${this.lineSpeedKmh} km/h`);
-    setRow('hud-next', stationTxt);
-    setRow('hud-grade', gradeTxt);
+    // The row labels already say NEXT / GRADE, so drop the repeated prefix from the value.
+    setRow('hud-next', stationTxt.replace(/^Next:\s*/, ''));
+    setRow('hud-grade', gradeTxt.replace(/^Grade\s*/, ''));
     setRow('hud-section', `${this.track.constructionAt(st.s)} · rail ${this.track.railAt(st.s).toFixed(1)} m`);
     setRow('hud-power', `${leverTxt} · ${powerTxt}`);
     lines.textContent = hudRows.join('\n');
