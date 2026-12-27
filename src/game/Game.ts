@@ -61,8 +61,9 @@ class CabGauges {
   }
 
   private resize(): void {
-    const width = this.canvas.parentElement?.clientWidth || 400;
-    const height = this.canvas.parentElement?.clientHeight || 300;
+    const parent = this.canvas.parentElement;
+    const width = parent?.clientWidth || 340;
+    const height = parent?.clientHeight || 250;
     this.canvas.width = width;
     this.canvas.height = height;
     if (this.visible) {
@@ -73,13 +74,15 @@ class CabGauges {
   /** Show or hide the gauge panel */
   setVisible(visible: boolean): void {
     this.visible = visible;
+    const panel = document.getElementById('cab-gauges-panel');
+    if (panel) panel.hidden = !visible;
+    this.canvas.style.display = visible ? 'block' : 'none';
     if (visible) {
+      this.resize();
       this.draw();
     } else {
-      // Clear canvas when hidden
       const ctx = this.ctx;
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     }
   }
 
@@ -524,7 +527,7 @@ export class Game {
 
     this.track = new Track(data.line.track, data.profile);
     this.layouts = layoutStations(data.line.stations, data.stations);
-    this.cameraRig = new CameraRig({ track: this.track });
+    this.cameraRig = new CameraRig({ track: this.track, platforms: this.layouts });
     for (let i = 0; i < 5 && this.cameraRig.mode !== 'cab'; i++) this.cameraRig.next();
     const first = data.line.stations[0];
     // ESTIMATE: mode-specific consist lengths and line speeds

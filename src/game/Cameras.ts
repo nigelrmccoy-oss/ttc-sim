@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Track, Station } from './Track';
+import { Track } from './Track';
+import type { StationLayout } from './World';
 
 export type CameraMode = 'cab' | 'chase' | 'platform' | 'passenger' | 'free';
 
@@ -7,10 +8,12 @@ export interface CameraRigOptions {
   track: Track;
   trainLengthM?: number;
   carSpacingM?: number;
+  platforms?: StationLayout[];
 }
 
 export class CameraRig {
   private readonly track: Track;
+  private readonly platforms: StationLayout[];
   private readonly trainLengthM: number;
   private readonly carSpacingM: number;
   private currentMode: CameraMode = 'chase';
@@ -21,6 +24,7 @@ export class CameraRig {
 
   constructor(options: CameraRigOptions) {
     this.track = options.track;
+    this.platforms = options.platforms ?? [];
     this.trainLengthM = options.trainLengthM ?? 50;
     this.carSpacingM = options.carSpacingM ?? 25;
   }
@@ -108,33 +112,34 @@ export class CameraRig {
   }
 
   private updatePlatformView(camera: THREE.PerspectiveCamera, trainPositionM: number): void {
-    // Find the next station platform
-    const nextStation = this.findNextStation(trainPositionM);
-    if (!nextStation) {
-      // Fallback to chase view if no station found
+    const station = this.platformFor(trainPositionM);
+    if (!station) {
       this.updateChaseView(camera, trainPositionM);
       return;
     }
 
-    // Position at the end of the platform
-    const platformEndM = nextStation.platformEndM ?? nextStation.chainageM;
-    const platformPose = this.track.poseAt(platformEndM);
-
-    // Offset to get a good view of the platform
-    const offsetX = platformPose.tx * -10 + platformPose.tz * 5;
-    const offsetZ = platformPose.tz * -10 - platformPose.tx * 5;
-
+    // Stand on the platform, a few metres back from the edge, and look at the train
+    // when it is at or approaching this station. Otherwise look along the platform.
+    const sgn = station.side === 'left' ? -1 : 1;
+    const lat = sgn * 4.2;
+    const trainNear = trainPositionM >= station.s0 - 180 && trainPositionM <= station.s1 + 250;
+    const standS = trainNear
+      ? Math.min(station.s1 - 4, Math.max(station.s0 + 4, trainPositionM - 18))
+      : station.s0 + 8;
+    const stand = this.track.poseAt(standS);
     camera.position.set(
-      platformPose.x + offsetX,
-      platformPose.y + 2, // Slightly above ground
-      platformPose.z + offsetZ
+      stand.x - stand.tz * lat,
+      stand.y + 1.05 + 1.6,
+      stand.z + stand.tx * lat
     );
 
-    // Look at the platform
+    const lookS = trainNear ? trainPositionM + 8 : (station.s0 + station.s1) / 2;
+    const look = this.track.poseAt(lookS);
+    const lookLat = trainNear ? 0 : lat * 0.35;
     camera.lookAt(
-      platformPose.x,
-      platformPose.y,
-      platformPose.z
+      look.x - look.tz * lookLat,
+      look.y + 1.8,
+      look.z + look.tx * lookLat
     );
   }
 
@@ -184,9 +189,17 @@ export class CameraRig {
     }
   }
 
-  private findNextStation(currentM: number): Station | null {
-    // This would normally use the track's stations array
-    // For now, return null to use fallback behavior
-    return null;
+  private platformFor(currentM: number): StationLayout | null {
+    if (this.platforms.length === 0) return null;
+    const here = this.platforms.find((l) => currentM >= l.s0 - 40 && currentM <= l.s1 + 40);
+    if (here) return here;
+    const behind = this.platforms
+      .filter((l) => currentM > l.s1 && currentM - l.s1 <= 250)
+      .sort((a, b) => b.s1 - a.s1)[0];
+    if (behind) return behind;
+    const ahead = this.platforms
+      .filter((l) => l.s0 >= currentM)
+      .sort((a, b) => a.s0 - b.s0)[0];
+    return ahead ?? this.platforms[this.platforms.length - 1];
   }
 }
